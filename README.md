@@ -64,7 +64,7 @@ You can change these in Settings › Shortcuts. The review box is editable, with
 - Audio goes only to the provider you chose, over HTTPS (plain HTTP only to `localhost`). There is no telemetry, retry, or fallback to another provider.
 - Recordings stay in memory and are never written to disk.
 - A short-lived helper inside the app (`Contents/Helpers/ouvi`) does all networking and Keychain access, so the menu bar app itself never talks to the network.
-- Vocabulary hints (Settings › Writing) are sent only if you turn on **Send vocabulary to provider**.
+- Vocabulary hints are sent only if you turn on **Send vocabulary to provider** in Settings › Provider.
 - Settings live in `~/.config/ouvi/config.json` and logs in `~/.local/state/ouvi/logs/`. Logs record fixed event names, durations, and sizes, never audio or transcripts.
 
 ## Command line
