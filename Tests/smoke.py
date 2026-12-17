@@ -1,0 +1,196 @@
+"""Run on a Mac with an unlocked Keychain. No real keys or external requests."""
+
+import base64
+import hashlib
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import wave
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path.insert(0, str(HERE))
+from fake_provider import FakeProvider
+
+
+class Realtime(BaseHTTPRequestHandler):
+    """Minimal loopback WebSocket peer for OpenAI transcription, no SDK."""
+
+    def receive(self):
+        header = self.rfile.read(2)
+        if not header or header[0] == 0x88:
+            return None
+        assert header[0] == 0x81 and header[1] & 128
+        size = header[1] & 127
+        if size >= 126:
+            size = int.from_bytes(self.rfile.read(2 if size == 126 else 8), "big")
+        mask = self.rfile.read(4)
+        return json.loads(bytes(b ^ mask[i % 4] for i, b in enumerate(self.rfile.read(size))))
+
+    def send(self, kind, **fields):
+        data = json.dumps({"type": kind, **fields}).encode()
+        assert len(data) < 126
+        self.wfile.write(bytes([0x81, len(data)]) + data)
+
+    def do_GET(self):
+        self.connection.settimeout(5)
+        assert self.path == "/v1/realtime?intent=transcription"
+        assert "Authorization" not in self.headers
+        nonce = self.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+        self.protocol_version = "HTTP/1.1"
+        self.send_response_only(101)
+        self.send_header("Connection", "Upgrade")
+        self.send_header("Upgrade", "websocket")
+        self.send_header("Sec-WebSocket-Accept", base64.b64encode(hashlib.sha1(nonce.encode()).digest()).decode())
+        self.end_headers()
+        self.send("session.created")
+        audio = self.receive()["session"]["audio"]["input"]
+        assert audio["format"]["rate"] == 24000 and audio["turn_detection"] is None
+        self.send("session.updated")
+        frame = self.receive()
+        assert frame["type"] == "input_audio_buffer.append"
+        pcm = base64.b64decode(frame["audio"])
+        assert len(pcm) == 96000 and pcm[2:] == b"\x00\x40" * 47999
+        self.send("conversation.item.input_audio_transcription.delta", delta="Draft")
+        try:
+            commit = self.receive()
+        except ConnectionResetError:
+            commit = None
+        self.server.results.append((audio["transcription"], commit))
+        if commit:
+            if self.server.fail:
+                self.send("error", message="private response")
+            else:
+                self.send("conversation.item.input_audio_transcription.completed", transcript="Corrected.")
+
+
+def smoke(root, server):
+    app = root / "ouvi.app"
+    shutil.copytree(ROOT / ".build" / app.name, app)
+    helper = app / "Contents/Helpers/ouvi"
+    verify = ["codesign", "--verify", "--deep", "--strict", app]
+    subprocess.run(verify, check=True)
+    assert not (app / "Contents/Resources/python").exists()
+    for binary in (helper, app / "Contents/MacOS/ouvi"):
+        libs = subprocess.check_output(["otool", "-L", binary], text=True)
+        for line in libs.splitlines()[1:]:
+            assert line.strip().startswith(("/System/Library/", "/usr/lib/", "@rpath/libswift")), line
+    probe = root / "probe"
+    subprocess.run([
+        "xcrun", "swiftc", "-target", "arm64-apple-macos15.3", 
+        *sorted((ROOT / "Sources/Shared").glob("*.swift")), *sorted((ROOT / "Sources/App").glob("*.swift")),
+        HERE / "RequestProbe.swift",
+        "-o", probe,
+    ], check=True)
+    env = dict(os.environ, XDG_CONFIG_HOME=str(root / "config"), XDG_STATE_HOME=str(root / "state"))
+
+    def run(*args, data=b"", error=None):
+        process = subprocess.run(args, input=data, env=env, capture_output=True, timeout=10)
+        if error:
+            assert process.returncode != 0 and not process.stdout and process.stderr.strip() == error, process.stderr
+        else:
+            assert process.returncode == 0, process.stderr
+        return process.stdout
+
+    def save(error=None, **changes):
+        run(helper, "settings", "set", data=json.dumps({**settings, **changes}).encode(), error=error)
+
+    settings = dict(editor_mode="vim", network_isolation="required", vocabulary=["Ouvi", "Test"],
+                    transcription_mode="external", provider="custom", base_url=server.base_url,
+                    external_model="fixture")
+    wav = HERE / "fixtures/speech.wav"
+    run(helper, "transcribe", wav, error=b"configuration")
+    for url in ("http://example.org", "http://localhost@example.org", "https://invalid/?key=bad"):
+        save(b"config_invalid: provider or base URL", base_url=url)
+    save(b"config_invalid: settings", transcription_mode="local")
+    save(b"config_invalid: streaming", provider="openrouter", external_model=None, base_url=None, use_streaming=True)
+    save(b"config_invalid: streaming", provider="openai", external_model="gpt-live-transcribe", base_url=None)
+    save(b"config_invalid: vocabulary", vocabulary=["bad\nterm"])
+    save()
+    config = root / "config/ouvi/config.json"
+    assert config.stat().st_mode & 0o777 == 0o600
+    run(probe, helper, "cancel")
+    run(probe, helper, "changed")
+    assert not server.requests
+    save()
+    assert run(probe, helper, "send") == b"Fixture.\n"
+    request, = server.requests
+    assert request["path"] == "/v1/audio/transcriptions" and "authorization" not in request["headers"]
+    fields = request["fields"].copy()
+    with wave.open(io.BytesIO(fields.pop("file"))) as audio:
+        assert (audio.getnchannels(), audio.getsampwidth(), audio.getframerate()) == (1, 2, 16000)
+        assert audio.readframes(40000) == b"\x00\x40" * 32000
+    assert fields == {"model": b"fixture", "response_format": b"json", "language": b"en"}
+    shown = json.loads(run(helper, "settings", "show"))
+    assert not shown["settings"]["use_streaming"]
+    assert all(isinstance(m["streaming"], bool) for p in shown["presets"].values() for m in p["models"])
+    with HTTPServer(("127.0.0.1", 0), Realtime) as live:
+        live.results = []
+        live.fail = False
+        threading.Thread(target=live.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{live.server_port}/v1"
+        save(use_streaming=True, base_url=url)
+        assert run(probe, helper, "stream") == b"Corrected.\n"
+        run(probe, helper, "stream-cancel")
+        save(use_streaming=True, base_url=url, send_vocabulary=True)
+        live.fail = True
+        run(probe, helper, "stream-error")
+        live.shutdown()
+        commit = {"type": "input_audio_buffer.commit"}
+        assert live.results == [({"model": "fixture"}, commit), ({"model": "fixture"}, None),
+                                ({"model": "fixture", "prompt": "Vocabulary: Ouvi, Test."}, commit)]
+    save(send_vocabulary=True)
+    try:
+        run(helper, "key", "set", "custom", data=b"fixture-only-token\n")
+        shown = run(helper, "settings", "show")
+        assert json.loads(shown)["api_keys"]["custom"]
+        assert b"fixture-only-token" not in shown + config.read_bytes()
+        assert run(helper, "transcribe", wav) == b"Fixture.\n"
+        assert server.requests[-1]["headers"]["authorization"] == "Bearer fixture-only-token"
+        assert server.requests[-1]["fields"]["prompt"] == b"Vocabulary: Ouvi, Test."
+        save(base_url=server.base_url + "/other")
+        run(helper, "transcribe", wav, error=b"credential_unavailable")
+        save(send_vocabulary=True)
+        server.reply = {"status": 307, "location": server.base_url + "/redirected"}
+        before = len(server.requests)
+        run(helper, "transcribe", wav, error=b"external_failed")
+        assert len(server.requests) == before + 1
+        server.reply = {"status": 200, "json": {"text": "Vocabulary: Ouvi Test"}}
+        assert not run(helper, "transcribe", wav)
+        for status, error in [(401, b"external_unauthorized"), (429, b"external_rejected"),
+                              (500, b"external_failed"), (200, b"external_failed")]:
+            server.reply = {"status": status, "body": b"private response"}
+            before = len(server.requests)
+            run(helper, "transcribe", wav, error=error)
+            assert len(server.requests) == before + 1
+        server.reply = {"hang": True}
+        before = len(server.requests)
+        with subprocess.Popen([probe, helper, "interrupt"], env=env, stdin=subprocess.PIPE) as child:
+            for _ in range(100):
+                if len(server.requests) > before:
+                    break
+                time.sleep(0.05)
+            child.communicate(b"cancel\n", timeout=5)
+            assert not child.returncode and len(server.requests) == before + 1
+    finally:
+        run(helper, "uninstall", "--yes")
+    assert not config.exists() and not json.loads(run(helper, "settings", "show"))["api_keys"]["custom"]
+    subprocess.run(verify, check=True)
+
+
+if __name__ == "__main__":
+    server = FakeProvider()
+    try:
+        with tempfile.TemporaryDirectory() as directory:
+            smoke(Path(directory), server)
+    finally:
+        server.close()
+    print("ouvi bundle and loopback transcription passed")

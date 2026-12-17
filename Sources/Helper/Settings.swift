@@ -1,0 +1,151 @@
+import CryptoKit
+import Foundation
+import Security
+
+struct Settings {
+    let directory: URL
+    let state: URL
+    var file: URL { directory.appendingPathComponent("config.json") }
+    var exists: Bool { FileManager.default.fileExists(atPath: file.path) }
+
+    init(environment: [String: String]) {
+        func root(_ name: String, _ fallback: String) -> URL {
+            let base = environment[name].flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil }
+                ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(fallback)
+            return base.appendingPathComponent("ouvi")
+        }
+        directory = root("XDG_CONFIG_HOME", ".config")
+        state = root("XDG_STATE_HOME", ".local/state")
+    }
+
+    // Keep independent XDG profiles (including disposable tests) from using
+    // one another's credentials, especially on a keyless custom endpoint.
+    func credential(_ provider: String) -> Credential {
+        let profile = Data(SHA256.hash(data: Data(directory.path.utf8))).base64EncodedString()
+        return Credential(account: "\(provider):\(profile)")
+    }
+
+    private func checkDirectory() throws {
+        var info = stat()
+        guard lstat(directory.path, &info) == 0, info.st_uid == getuid(),
+              info.st_mode == S_IFDIR | 0o700 else { throw Failure("config_unloadable") }
+    }
+
+    func load() throws -> StoredSettings {
+        try checkDirectory()
+        let fd = open(file.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { throw Failure("config_unloadable") }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_uid == getuid(), info.st_mode == S_IFREG | 0o600,
+              let data = try handle.read(upToCount: 1_048_577) else { throw Failure("config_unloadable") }
+        return try decode(data)
+    }
+
+    func save(_ data: Data, replace: Bool) throws {
+        if exists && !replace && (try? load()) == nil { throw Failure("config_unloadable") }
+        let value = try decode(data)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        try checkDirectory()
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        try encoder.encode(value).write(to: file, options: .atomic)
+    }
+
+    private func decode(_ data: Data) throws -> StoredSettings {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        guard data.count <= 1 << 20, let value = try? decoder.decode(StoredSettings.self, from: data),
+              value.external, value.modelId == nil, ["standard", "vim"].contains(value.editorMode),
+              Set([value.recordShortcut, value.cancelShortcut, value.copyShortcut, value.dismissShortcut]
+                .compactMap(Shortcut.init)).count == 4 else { throw Failure("config_invalid: settings") }
+        guard value.model.range(of: #"\A[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}\z"#, options: .regularExpression) != nil
+        else { throw Failure("config_invalid: model") }
+        guard value.vocabulary.count <= 200, value.vocabulary.joined().utf8.count <= 16384,
+              value.vocabulary.allSatisfy({ !$0.isEmpty && $0.unicodeScalars.count <= 100 &&
+                  $0.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil }) else {
+            throw Failure("config_invalid: vocabulary")
+        }
+        guard value.useStreaming ? value.presetStreaming != false : !value.streamOnly else {
+            throw Failure("config_invalid: streaming")
+        }
+        _ = try value.endpoint()
+        return value
+    }
+
+    func uninstall() throws {
+        for provider in Credential.providers { try credential(provider).remove() }
+        for folder in [directory, state] where FileManager.default.fileExists(atPath: folder.path) {
+            var info = stat()
+            guard lstat(folder.path, &info) == 0, info.st_uid == getuid(),
+                  info.st_mode & S_IFMT == S_IFDIR else { throw Failure("uninstall_failed") }
+            try FileManager.default.removeItem(at: folder)
+        }
+    }
+}
+
+extension StoredSettings {
+    func endpoint() throws -> URL {
+        try providerBase().appendingPathComponent("audio/transcriptions")
+    }
+
+    func providerBase() throws -> URL {
+        let invalid = Failure("config_invalid: provider or base URL")
+        let base: String
+        if let preset = Self.presets[provider], baseUrl == nil { base = preset.baseUrl }
+        else if provider == "custom", let baseUrl { base = baseUrl }
+        else { throw invalid }
+        guard base.utf8.count <= 2048, let parts = URLComponents(string: base),
+              let host = parts.host, !host.isEmpty, parts.user == nil, parts.password == nil,
+              parts.query == nil, parts.fragment == nil, let url = parts.url, url.absoluteString == base,
+              parts.scheme == "https" || (parts.scheme == "http" && ["localhost", "127.0.0.1", "[::1]"].contains(host))
+        else { throw invalid }
+        return url
+    }
+}
+
+struct Credential {
+    static let providers = ["openai", "openrouter", "custom"]
+    let account: String
+    private var query: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "com.mattjmcnaughton.ouvi.api-key",
+         kSecAttrAccount as String: account]
+    }
+
+    var saved: Bool { SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess }
+
+    func read(baseURL: String?) throws -> String? {
+        var request = query
+        request[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(request as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let bytes = result as? Data,
+              let secret = try? JSONDecoder().decode(Secret.self, from: bytes), secret.baseURL == baseURL
+        else { throw Failure("credential_unavailable") }
+        return secret.key
+    }
+
+    // A custom provider changing address must never inherit the former key.
+    private struct Secret: Codable {
+        let key: String
+        let baseURL: String?
+    }
+
+    func save(_ input: Data, baseURL: String?) throws {
+        let key = String(decoding: input, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (1...4096).contains(key.utf8.count), key.utf8.allSatisfy({ (33...126).contains($0) })
+        else { throw Failure("api_key_invalid") }
+        let value = [kSecValueData as String: try JSONEncoder().encode(Secret(key: key, baseURL: baseURL))]
+        var status = SecItemAdd(query.merging(value) { _, new in new } as CFDictionary, nil)
+        if status == errSecDuplicateItem { status = SecItemUpdate(query as CFDictionary, value as CFDictionary) }
+        guard status == errSecSuccess else { throw Failure("credential_write_failed") }
+    }
+
+    func remove() throws {
+        let status = SecItemDelete(query as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure("credential_write_failed") }
+    }
+}
