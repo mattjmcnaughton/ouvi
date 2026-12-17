@@ -1,0 +1,125 @@
+# Repository guidance
+
+Read [the constitution](docs/CONSTITUTION.md) before planning, implementing, or
+reviewing changes. It contains the project's agreed commitments, not a claim of
+implemented functionality. Keep proposals and unverified behavior distinct from
+working features, and identify any conflict with the constitution rather than
+silently changing its meaning.
+
+## Architecture and layout
+
+ouvi is a standalone Swift-only macOS menu bar dictation app (~4k lines of
+Swift, arm64, macOS 15.3+) with no SwiftPM packages and no Python runtime.
+`bundle.sh` builds `.build/ouvi.app` directly with `xcrun swiftc`, strips both
+binaries, ad-hoc signs them (`codesign --force --sign -`), and verifies the seal
+(`codesign --verify --deep --strict`). It is ad-hoc signed, not notarized, and
+ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
+
+- `Sources/Helper/` builds `Contents/Helpers/ouvi`: a short-lived executable
+  that owns all provider networking (OpenAI, OpenRouter, or a custom
+  OpenAI-compatible URL over HTTPS or loopback HTTP; optional streaming
+  WebSockets), config validation (`~/.config/ouvi/config.json`, `0600` in a
+  `0700` directory, honoring `XDG_CONFIG_HOME`), Keychain access
+  (`com.mattjmcnaughton.ouvi.api-key`, scoped per config directory and bound to
+  the custom base URL), and the `transcribe`, `settings`, `key`, and
+  `uninstall --yes` commands.
+- `Sources/App/` and `Sources/MenuBar/` build `Contents/MacOS/ouvi`: the menu
+  bar popover, nonactivating shortcut panel, microphone capture, review editor
+  (Standard and bounded Vim modes writing only through `LocalClipboard` with
+  `currentHostOnly`), settings UI, and login item (`SMAppService.mainApp`).
+  `--synthetic-demo` enables synthetic demo controls; normal launch never falls
+  back to fake results.
+- `Sources/Shared/` compiles into both binaries (`Contract.swift`,
+  `Preferences.swift`, `MicrophoneCapture.swift`, `Shortcut.swift`,
+  `AppLog.swift`). Content-free JSONL logs live at
+  `~/.local/state/ouvi/logs/app.log` (honoring `XDG_STATE_HOME`), `0600` with
+  fixed event names and token-sanitized fields, rotating past 1 MiB to
+  `app.log.1`.
+
+Keep `OuviView` native: paint no custom backgrounds, gradients, shadows, or
+fixed color schemes; let macOS materials, Reduce Transparency, Increase
+Contrast, and the accent color govern appearance. Preserve the macOS 26 popover
+fixes in `Shell.swift` (`sizingOptions = .preferredContentSize` and reflecting
+stage changes one main-queue turn later via `receive(on:)`).
+
+## Dependency boundaries
+
+Inject external effects at meaningful ownership boundaries through explicit
+initializer or function inputs (for example `HelperRequest`, `LocalClipboard`,
+`LoginItem`, `AppLog.inert`, and `Preferences`'s runner closure). Use Swift
+protocols when a cohesive multi-operation contract warrants them, closures for
+simple effects, and concrete types otherwise. Do not introduce an interface for
+every type or speculative future implementations. Keep dependency wiring
+explicit; no service locators or DI containers.
+
+Test observable behavior through public interfaces, not mock call order.
+Controlled substitutes and loopback peers help exercise failures, races, and
+cancellation, but do not establish real provider, microphone, TCC, or clipboard
+locality behavior; retain native integration evidence for those boundaries.
+
+## Dependency approval
+
+Ask the owner before adding any third-party dependency, SwiftPM package, or new
+build/test tool. Agreed starting set:
+
+- Runtime: Swift and Apple system frameworks only. Linked binaries may depend
+  only on `/System/Library/`, `/usr/lib/`, and `@rpath/libswift*`.
+- Build: `bash`, `xcrun swiftc`, `strip`, `plutil`, and `codesign`.
+- Test: `python3` (stdlib only) for `Tests/smoke.py` and
+  `Tests/fake_provider.py`, plus `otool` and `security` (for a throwaway
+  unlocked Keychain in headless runs).
+
+No dependency-injection framework. Review transitive dependencies, binary
+linkage, and network/telemetry behavior as part of any proposed adoption.
+
+## Commands and verification (macOS required)
+
+From the repository root on an Apple Silicon Mac:
+
+```sh
+bash bundle.sh
+python3 Tests/smoke.py
+```
+
+`bundle.sh` refuses to overwrite an existing `.build/ouvi.app` (move or remove
+it aside first). Set `OUVI_VERSION` to stamp `CFBundleShortVersionString`.
+
+`Tests/smoke.py` requires an unlocked macOS Keychain; in headless or CI runs,
+use a throwaway Keychain so tests never touch a real login Keychain. It verifies
+the bundle signature and system-only linkage (`otool -L`), compiles
+`Tests/RequestProbe.swift`, and exercises settings validation, Keychain
+save/read/remove and base-URL binding, loopback HTTP upload
+(`Tests/fake_provider.py` and `Tests/fixtures/speech.wav`), loopback WebSocket
+streaming, cancellation and mid-recording settings-change guards, error codes
+without leaking provider bodies, and `uninstall --yes`, then re-verifies the
+seal.
+
+Linux static checks are not native build, render, interaction, or physical-Mac
+acceptance evidence. Hosted macOS CI runs verify compilation and loopback smoke
+behavior, not physical microphones, TCC grants across rebuilds, global shortcut
+edge cases (Secure Input, full-screen Spaces, multiple displays), live provider
+calls, or second-device Universal Clipboard locality.
+
+Do not add real user audio, transcripts, or live API keys to fixtures, logs, or
+CI artifacts. This is a public repository: GitHub Actions logs and artifacts are
+public.
+
+## CI and release workflow
+
+`.github/workflows/ci.yml` runs on `push` and `pull_request` across `macos-15`
+(pinned to `/Applications/Xcode_16.4.app/Contents/Developer`) and `macos-26`
+(runner default Xcode). Neither follows `macos-latest`. GitHub's runner images
+are mutable: record OS, architecture, Xcode, Swift, and `HEAD` in the run logs
+rather than claiming an immutable OS pin.
+
+Workflow security rules:
+
+- Pin all third-party actions to full commit SHAs.
+- Set `persist-credentials: false` on checkout.
+- Keep token permissions read-only (`permissions: contents: read`).
+- Set explicit job timeouts and use a throwaway unlocked Keychain.
+- No secrets, write token permissions, arbitrary shell inputs,
+  `pull_request_target`, automatic deployment, or real user fixtures.
+
+Pushing, tagging or publishing releases, updating the Homebrew cask, and
+manually dispatching remote workflows require explicit owner permission.
