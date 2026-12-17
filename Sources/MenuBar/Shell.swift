@@ -28,7 +28,7 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
         },
         permission: { await MicrophoneCapture.requestPermission() },
         makeCapture: { MicrophoneCapture(sink: $0, event: $1) }, log: appLog)
-    /// Models and settings through the paired helper; nil-run without one.
+    /// The synthetic demo never reads credentials or settings.
     private lazy var preferences = Preferences(run: synthetic || !FileManager.default.isExecutableFile(atPath: helper.path)
         ? nil : Preferences.helper(helper), log: appLog)
     private var pageObserver: AnyCancellable?
@@ -37,7 +37,7 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
     private var surface: NSHostingController<OuviView>!
     /// The registered record and cancel chords, named in the panel's hint.
     private var registered: PanelShortcuts?
-    private let panel = ShortcutPanel(contentRect: NSRect(x: 0, y: 0, width: 330, height: 200),
+    private let panel = ShortcutPanel(contentRect: NSRect(x: 0, y: 0, width: OuviView.width, height: 200),
                                       styleMask: [.borderless, .nonactivatingPanel],
                                       backing: .buffered, defer: true)
     private var panelShown = false
@@ -68,9 +68,6 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
         let login: LoginItem = synthetic ? LoginItem.inert : loginItem
         let surface = NSHostingController(rootView:
             OuviView(presentation: presentation,
-                      // Setup instructions name the paired helper only when it exists.
-                      setup: SetupGuide(helperPath: FileManager.default.isExecutableFile(atPath: helper.path)
-                          ? helper.path : nil),
                       preferences: preferences,
                       loginItem: login,
                       revealLogs: revealLogs,
@@ -116,12 +113,8 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
         // "Ready" on screen after a failure. Stages still arrive in order.
         stageObserver = presentation.$stage.receive(on: DispatchQueue.main)
             .sink { [weak self] stage in self?.reflect(stage) }
-        // Leaving setup after a model or settings problem returns to Ready: the
-        // problem was what the user just went to fix, and Record retries it.
-        pageObserver = preferences.$page.receive(on: DispatchQueue.main).sink { [weak self] page in
-            guard let self, page == nil,
-                  case .issue(let issue) = presentation.stage,
-                  issue == .modelMissing || issue.settingsFix else { return }
+        pageObserver = preferences.$showingSettings.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] showing in
+            guard let self, !showing, case .issue(let issue) = presentation.stage, issue.settingsFix else { return }
             presentation.reset()
         }
         // Explicit test/demo mode is never selected by a backend/capture failure.
@@ -131,7 +124,7 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
         }
         demoWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 380, height: 300),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        demoWindow.title = "Ouvi · Demo controls"
+        demoWindow.title = "ouvi · Demo controls"
         demoWindow.isReleasedWhenClosed = false
         let demoController = NSHostingController(rootView:
             DemoControls(presentation: presentation, showPopover: showPopover)
@@ -174,10 +167,9 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
     /// named here too, not only in the popover.
     private func labelStatusItem() {
         let settings = preferences.settings
-        let external = settings?.external == true
-            ? " External API (\(settings?.provider ?? "")): audio leaves this Mac." : ""
+        let external = settings.map { " Audio goes to \(providerName($0.provider))\($0.useStreaming ? " as you speak" : " when you stop")." } ?? ""
         statusItem.button?.setAccessibilityValue(statusState + external)
-        statusItem.button?.toolTip = synthetic ? "Ouvi synthetic demo: \(statusState). Right-click for demo controls."
+        statusItem.button?.toolTip = synthetic ? "ouvi synthetic demo: \(statusState). Right-click for demo controls."
             : "\(Preferences.appName): \(statusState).\(external) Right-click to quit."
     }
 
@@ -192,7 +184,7 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
         case .fallback: (symbol, state) = ("text.cursor", "Transcript ready to review")
         case .issue: (symbol, state) = ("exclamationmark.triangle", "Needs attention")
         }
-        let name = synthetic ? "Ouvi synthetic demo" : Preferences.appName
+        let name = synthetic ? "ouvi synthetic demo" : Preferences.appName
         var image = NSImage(systemSymbolName: symbol, accessibilityDescription: name)
         if stage == .recording {
             // Template images take the menu bar's colour; recording is the one
@@ -296,7 +288,8 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
         backdrop.blendingMode = .behindWindow
         backdrop.state = .active
         backdrop.wantsLayer = true
-        backdrop.layer?.cornerRadius = 12
+        backdrop.layer?.cornerRadius = 22
+        backdrop.layer?.cornerCurve = .continuous
         backdrop.layer?.masksToBounds = true
         panel.contentView = backdrop
 
@@ -500,8 +493,6 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
         if !synthetic { dictation.cancel() }
-        // An install the user started stops with the app; its earlier model stays.
-        preferences.cancelDownload()
         appLog.record(.appTerminated)
         appLog.flush()
     }
@@ -523,7 +514,7 @@ private struct DemoControls: View {
                 .fixedSize(horizontal: false, vertical: true)
             Text("Right-click the menu-bar microphone to reopen these controls.")
                 .font(.caption).foregroundStyle(.secondary)
-            Picker("Synthetic editor mode (not TOML)", selection: $demoMode) {
+            Picker("Editor mode", selection: $demoMode) {
                 Text("Standard").tag(EditorMode.standard)
                 Text("Bounded Vim").tag(EditorMode.vim)
             }

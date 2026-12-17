@@ -2,57 +2,36 @@ import Foundation
 import Combine
 
 public enum DemoIssue: String, CaseIterable {
-    case modelMissing, microphonePermission, serverUnavailable, busy, workerFailed, deadlineExceeded
-    case microphoneUnavailable, configuration, isolationUnavailable
-    case engineNotInstalled, externalKey, externalUnreachable, externalFailed
+    case microphonePermission, microphoneUnavailable, configuration, workerFailed, resultTooLarge
+    case externalKey, externalUnreachable, externalFailed
 
-    /// Fixed in Settings: leaving Settings returns to Ready.
-    public var settingsFix: Bool { [.configuration, .engineNotInstalled, .externalKey, .externalFailed].contains(self) }
+    public var settingsFix: Bool {
+        [.configuration, .externalKey, .externalUnreachable, .externalFailed].contains(self)
+    }
 
     public var title: String {
         switch self {
-        case .modelMissing: return "Model not installed"
         case .microphonePermission: return "Microphone access is off"
-        case .serverUnavailable: return "Transcription service unavailable"
-        case .busy: return "Another request is active"
-        case .workerFailed: return "Worker stopped unexpectedly"
-        case .deadlineExceeded: return "Transcription timed out"
-        case .microphoneUnavailable: return "Microphone unavailable"
-        case .configuration: return "Settings need attention"
-        case .isolationUnavailable: return "Network isolation unavailable"
-        case .engineNotInstalled: return "Not included in this build"
-        case .externalKey: return "API key needs attention"
-        case .externalUnreachable: return "Provider unreachable"
-        case .externalFailed: return "Provider could not transcribe"
+        case .microphoneUnavailable: return "No audio received"
+        case .configuration: return "Check your settings"
+        case .workerFailed: return "Dictation interrupted"
+        case .resultTooLarge: return "Transcript too long"
+        case .externalKey: return "Check your API key"
+        case .externalUnreachable: return "Can’t reach the provider"
+        case .externalFailed: return "Couldn’t transcribe audio"
         }
     }
 
     public var recovery: String {
-        if self == .configuration { return "Choose an external provider in Settings and save before recording. Audio leaves this Mac when you stop." }
-        if self == .externalUnreachable { return "Check the provider address and connection, then record again. ouvi never retries automatically." }
         switch self {
-        case .modelMissing:
-            return "Ouvi never downloads a model on its own. Download the chosen model from Speech models, then record again."
-        case .microphonePermission:
-            return "In System Settings, open Privacy & Security, then Microphone, and allow Ouvi. Then record again."
-        case .serverUnavailable:
-            return "The paired service did not answer, or the one running belongs to a different build. Stop that service with the build that started it, then record again. Ouvi never replaces a running service."
-        case .busy: return "The service transcribes one request at a time and queues nothing. Wait for the other request to finish, then record again."
-        case .workerFailed: return "Nothing was delivered. Record again to start a fresh worker."
-        case .deadlineExceeded: return "Nothing was delivered. Record again to retry."
-        case .microphoneUnavailable: return "The recording was discarded. Check the input device, then record again."
-        case .configuration:
-            return "The service did not start because no model is chosen yet or the settings are invalid. Choose a model, or fix the settings, then record again. Ouvi never substitutes settings."
-        case .isolationUnavailable:
-            return "The inference worker could not start inside its network sandbox, so it was not started. Ouvi never falls back to an unsandboxed worker by itself."
-        case .engineNotInstalled:
-            return "This build of Ouvi does not include the transcription engine the settings choose. Choose the other transcription mode in Settings, or install the full build."
-        case .externalKey:
-            return "No API key is saved for the provider, the Keychain could not be read, or the provider refused the key. Replace the key in Settings, then record again. Nothing was transcribed on this Mac instead."
-        case .externalUnreachable:
-            return "Ouvi could not reach the transcription provider. Check the connection, then record again. External mode never falls back to this Mac; choose On this Mac in Settings to transcribe locally."
-        case .externalFailed:
-            return "The provider returned an error. Check the model name in Settings, then record again. Nothing was transcribed on this Mac instead."
+        case .microphonePermission: return "Allow ouvi to use the microphone in System Settings under Privacy & Security."
+        case .microphoneUnavailable: return "Check your input device in Sound settings, then record again."
+        case .configuration: return "Choose a provider and save your settings before recording."
+        case .workerFailed: return "Record again. If this keeps happening, quit and reopen ouvi."
+        case .resultTooLarge: return "Try recording in shorter sections."
+        case .externalKey: return "ouvi couldn’t use your provider’s key. Add or replace it in Settings, then record again."
+        case .externalUnreachable: return "Check your connection and the provider address, then record again."
+        case .externalFailed: return "Check the model and streaming options for your provider, then record again."
         }
     }
 }
@@ -65,7 +44,7 @@ public enum DemoStage: Equatable {
 /// Main-actor visibility/copy authority. The backend separately owns admission.
 @MainActor
 public final class Presentation: ObservableObject {
-    public static let fixture = "Add a timeout to the inference worker and cover cancellation with a regression test."
+    public static let fixture = "Let’s meet by the ferry terminal at nine and catch the first boat to the island."
     @Published public private(set) var stage: DemoStage = .ready
     @Published public private(set) var transcript: String?
     @Published public private(set) var copied = false
@@ -73,12 +52,8 @@ public final class Presentation: ObservableObject {
     @Published public private(set) var editorLabel: String
     @Published public private(set) var editorID = UUID()
     @Published public private(set) var nearLimit = false
-    /// The server's configured model alias from the last admission's status.
+    /// The provider and model for the active request, even if settings change.
     @Published public private(set) var modelID: String?
-    /// The server's transcription language code from the same status.
-    @Published public private(set) var language: String?
-    /// The external provider the admitted request's audio goes to (status
-    /// `transcription`), or nil when it is transcribed on this Mac.
     @Published public private(set) var provider: String?
     /// When capture began, for the elapsed-time display.
     @Published public private(set) var recordingStarted: Date?
@@ -86,13 +61,10 @@ public final class Presentation: ObservableObject {
     /// bounded display value, never audio; discarded with the request.
     @Published public private(set) var levels: [Float] = []
     @Published var livePreview = ""
-    /// One stable, content-free line from the paired helper about a failure.
-    @Published public private(set) var issueDetail: String?
     public static let levelCount = 44
     public private(set) var requestID: UUID?
     private var discardEditor: (() -> Void)?
 
-    /// The eventual client supplies the validated server setting, not Swift TOML.
     public init(editorMode: EditorMode = .standard) {
         self.editorMode = editorMode
         editorLabel = editorMode == .vim ? "Vim · Normal" : "Standard"
@@ -107,11 +79,10 @@ public final class Presentation: ObservableObject {
     }
 
     public func admit(requestID: UUID, editorMode: EditorMode, modelID: String,
-                      language: String = "en", provider: String? = nil, started: Date = Date()) -> Bool {
+                      provider: String, started: Date = Date()) -> Bool {
         guard self.requestID == requestID, stage == .awaitingAdmission else { return false }
         self.editorMode = editorMode
         self.modelID = modelID
-        self.language = language
         self.provider = provider
         editorLabel = editorMode == .vim ? "Vim · Normal" : "Standard"
         recordingStarted = started
@@ -167,6 +138,8 @@ public final class Presentation: ObservableObject {
     }
 
     public func reset() {
+        modelID = nil
+        provider = nil
         livePreview = ""
         requestID = nil
         editorID = UUID()
@@ -177,13 +150,11 @@ public final class Presentation: ObservableObject {
         nearLimit = false
         levels = []
         recordingStarted = nil
-        issueDetail = nil
         stage = .ready
     }
 
-    public func show(issue: DemoIssue, detail: String? = nil) {
+    public func show(issue: DemoIssue) {
         reset()
-        issueDetail = detail
         stage = .issue(issue)
     }
 

@@ -40,12 +40,10 @@ enum Helper {
                 let path: String, exists: Bool, settings: StoredSettings?, logsDir: String
                 let apiKeys: [String: Bool]
                 let presets = StoredSettings.presets
-                let engines = ["openai-compatible"]
             }
             let keys = Dictionary(uniqueKeysWithValues: Credential.providers.map { ($0, store.credential($0).saved) })
             try printJSON(Shown(path: store.file.path, exists: store.exists, settings: try? store.load(),
                                 logsDir: store.state.appendingPathComponent("logs").path, apiKeys: keys))
-        case ["model", "list", "--json"]: print(#"{"models":[]}"#)
         case ["settings", "set"], ["settings", "set", "--replace"]:
             do { try store.save(input(limit: 1 << 20), replace: args.last == "--replace") }
             catch let error as Failure { throw error }

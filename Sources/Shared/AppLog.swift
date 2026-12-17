@@ -34,10 +34,6 @@ public enum AppEvent: String, CaseIterable, Sendable {
     case settingsSaved = "settings_saved"
     /// `code`: the helper's stable code.
     case settingsSaveFailed = "settings_save_failed"
-    /// `model`: the alias (configuration, not content).
-    case modelDownloadStarted = "model_download_started"
-    case modelDownloadFinished = "model_download_finished"
-    case modelDownloadFailed = "model_download_failed"
     /// Never the key, the provider's reply or which provider.
     case apiKeySaved = "api_key_saved"
     case apiKeyRemoved = "api_key_removed"
@@ -47,7 +43,7 @@ public enum AppEvent: String, CaseIterable, Sendable {
     var level: String {
         switch self {
         case .shortcutRegistrationFailed, .dictationFailed, .reviewCopyFailed, .loginItemFailed,
-             .settingsSaveFailed, .modelDownloadFailed, .apiKeyChangeFailed: return "warning"
+             .settingsSaveFailed, .apiKeyChangeFailed: return "warning"
         default: return "info"
         }
     }
@@ -64,14 +60,13 @@ public struct AppLogFields: Equatable, Sendable {
     public var stage: String?
     public var source: String?
     public var mode: String?
-    public var model: String?
     public var durationMs: Int?
     public var count: Int?
     public var bytes: Int?
 
     public init(code: String? = nil, stage: String? = nil, source: String? = nil, mode: String? = nil,
-                model: String? = nil, durationMs: Int? = nil, count: Int? = nil, bytes: Int? = nil) {
-        self.code = code; self.stage = stage; self.source = source; self.mode = mode; self.model = model
+                durationMs: Int? = nil, count: Int? = nil, bytes: Int? = nil) {
+        self.code = code; self.stage = stage; self.source = source; self.mode = mode
         self.durationMs = durationMs; self.count = count; self.bytes = bytes
     }
 }
@@ -142,7 +137,7 @@ public final class AppLog: @unchecked Sendable {
             + ",\"event\":\"\(event.rawValue)\""
         let strings: [(String, String?)] = [("code", fields.code.map(Self.code)), ("stage", fields.stage.map(Self.token)),
                                             ("source", fields.source.map(Self.token)),
-                                            ("mode", fields.mode.map(Self.token)), ("model", fields.model.map(Self.token))]
+                                            ("mode", fields.mode.map(Self.token))]
         for case let (key, value?) in strings { line += ",\"\(key)\":\"\(value)\"" }
         let numbers: [(String, Int?)] = [("duration_ms", fields.durationMs), ("count", fields.count),
                                          ("bytes", fields.bytes)]

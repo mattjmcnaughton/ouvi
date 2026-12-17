@@ -3,8 +3,8 @@ import Carbon.HIToolbox
 
 enum ShortcutName: UInt32 { case record = 1, cancel = 2 }
 
-/// "Hgig": marks this app's hot keys in Carbon events.
-private let hotKeySignature: OSType = 0x4867_6967
+/// "ouvi": marks this app's hot keys in Carbon events.
+private let hotKeySignature: OSType = 0x6F75_7669
 
 /// The record and cancel shortcuts, through Carbon's hot-key API. It needs no
 /// Accessibility or Input Monitoring permission, sees only these two chords,

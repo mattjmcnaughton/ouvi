@@ -20,11 +20,11 @@ public struct LoginItem {
     }
 }
 
-/// Every setting in the settings file, edited in the popover and written by
-/// the backend (`ouvi settings set`), which validates them as the server
-/// will. Stock controls and system colours only, like `OuviView`.
 @MainActor
 struct SettingsView: View {
+    private enum Section: String, CaseIterable { case provider = "Provider", writing = "Writing", shortcuts = "Shortcuts", general = "General" }
+    @State private var section = Section.provider
+    let heightLimit: CGFloat?
     @ObservedObject var preferences: Preferences
     /// Nil hides Open at login.
     let loginItem: LoginItem?
@@ -41,15 +41,12 @@ struct SettingsView: View {
 
     /// Vocabulary is edited as one term per line.
     struct Draft: Equatable {
-        var modelID: String
         var editorMode: String
-        var isolated: Bool
         var vocabulary: String
         var recordShortcut: String
         var cancelShortcut: String
         var copyShortcut: String
         var dismissShortcut: String
-        var external: Bool
         var provider: String
         var baseURL: String
         var externalModel: String
@@ -61,16 +58,13 @@ struct SettingsView: View {
         /// The model menu's tag for a model name typed by hand.
         static let other = "\u{1}other"
 
-        init(_ stored: StoredSettings?, fallbackModel: String?) {
-            modelID = stored?.modelId ?? fallbackModel ?? ""
+        init(_ stored: StoredSettings?) {
             editorMode = stored?.editorMode ?? "standard"
-            isolated = stored?.networkIsolation != "disabled"
             vocabulary = (stored?.vocabulary ?? []).joined(separator: "\n")
             recordShortcut = stored?.recordShortcut ?? Shortcut.defaultRecord
             cancelShortcut = stored?.cancelShortcut ?? Shortcut.defaultCancel
             copyShortcut = stored?.copyShortcut ?? Shortcut.defaultCopy
             dismissShortcut = stored?.dismissShortcut ?? Shortcut.defaultDismiss
-            external = true
             useStreaming = stored?.useStreaming ?? false
             provider = stored?.provider ?? "openai"
             baseURL = stored?.baseUrl ?? ""
@@ -83,11 +77,10 @@ struct SettingsView: View {
                 .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
             let model = externalModel.trimmingCharacters(in: .whitespaces)
             let url = baseURL.trimmingCharacters(in: .whitespaces)
-            var result = StoredSettings(modelId: modelID.isEmpty ? nil : modelID, editorMode: editorMode,
-                                  networkIsolation: isolated ? "required" : "disabled", vocabulary: terms,
+            var result = StoredSettings(modelId: nil, editorMode: editorMode, vocabulary: terms,
                                   recordShortcut: recordShortcut, cancelShortcut: cancelShortcut,
                                   copyShortcut: copyShortcut, dismissShortcut: dismissShortcut,
-                                  transcriptionMode: external ? "external" : "local", provider: provider,
+                                  provider: provider,
                                   // A preset's address is fixed; the backend refuses one.
                                   baseUrl: provider == "custom" && !url.isEmpty ? url : nil,
                                   externalModel: model.isEmpty ? nil : model, sendVocabulary: sendVocabulary)
@@ -95,11 +88,9 @@ struct SettingsView: View {
             return result
         }
 
-        /// Local needs a model; Custom, and Other…, need a model name, and
-        /// Custom an address too. The backend validates the values themselves.
+        /// Custom and Other need a model name, and Custom an address too.
         var transcriptionReady: Bool {
             if stored.streamOnly && !useStreaming { return false }
-            guard external else { return !modelID.isEmpty }
             let named = !externalModel.trimmingCharacters(in: .whitespaces).isEmpty
             guard provider == "custom" else { return !otherModel || named }
             return !baseURL.trimmingCharacters(in: .whitespaces).isEmpty && named
@@ -148,139 +139,121 @@ struct SettingsView: View {
         }
     }
 
-    init(preferences: Preferences, loginItem: LoginItem? = nil, revealLogs: ((String) -> Void)? = nil) {
+    init(preferences: Preferences, loginItem: LoginItem?, revealLogs: ((String) -> Void)?, heightLimit: CGFloat?) {
+        self.heightLimit = heightLimit
         self.preferences = preferences
         self.loginItem = loginItem
         self.revealLogs = revealLogs
-        _draft = State(initialValue: Draft(preferences.settings, fallbackModel: Self.firstInstalled(preferences)))
-    }
-
-    private static func firstInstalled(_ preferences: Preferences) -> String? {
-        preferences.models.first { $0.installed == "installed" }?.id
+        _draft = State(initialValue: Draft(preferences.settings))
     }
 
     /// The file exists but does not load: saving replaces it, and says so.
     private var replacing: Bool { preferences.settingsExist && preferences.settings == nil }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Settings").font(.system(size: 21, weight: .semibold, design: .serif))
-                .accessibilityAddTraits(.isHeader)
-            transcription
-            if !draft.external { model }
-            field("Editor") {
-                Picker("Editor", selection: $draft.editorMode) {
-                    Text("Standard").tag("standard")
-                    Text("Vim").tag("vim")
-                }
-                .pickerStyle(.segmented).labelsHidden()
+        VStack(spacing: 14) {
+            HStack {
+                Brand()
+                Spacer()
+                Text("Settings").font(.headline).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
             }
-            field("Vocabulary, one term per line") {
-                TextEditor(text: $draft.vocabulary)
-                    .font(.system(size: 12))
-                    .frame(height: 64)
-                    .scrollContentBackground(.hidden)
-                    .padding(4)
-                    .background(OuviView.panel, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .accessibilityLabel("Vocabulary, one term per line")
-                if let unused = vocabularyUnused {
-                    Text(unused).font(.system(size: 11)).foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            if !draft.external {
-                VStack(alignment: .leading, spacing: 4) {
-                    Toggle("Block the transcription worker's network", isOn: $draft.isolated)
-                        .toggleStyle(.checkbox)
-                    if !draft.isolated {
-                        Text("The worker then runs without the macOS network sandbox. Ouvi still never uploads or downloads while transcribing.")
-                            .font(.system(size: 11)).foregroundStyle(.orange)
-                            .fixedSize(horizontal: false, vertical: true)
+            Picker("Settings", selection: $section) {
+                ForEach(Section.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.segmented).labelsHidden()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 13) {
+                    switch section {
+                    case .provider: providerSettings
+                    case .writing: writing
+                    case .shortcuts: shortcuts
+                    case .general:
+                        if let loginItem { login(loginItem) }
+                        if let path = preferences.settingsPath {
+                            Divider()
+                            field("Settings file") {
+                                Text(path).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                            }
+                        }
+                        if let logs = preferences.logsDir { logsRow(logs) }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
             }
-            VStack(alignment: .leading, spacing: 14) {
-                shortcuts
-                if let loginItem { login(loginItem) }
-            }
+            .id(section)
+            .frame(maxHeight: heightLimit.map { max(120, $0 - 200) } ?? .infinity)
+            .fixedSize(horizontal: false, vertical: true)
+            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
+            .disabled(preferences.saving)
             if replacing {
-                Text("The settings file could not be read. Saving replaces it with these settings.")
-                    .font(.system(size: 11)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                Text("Couldn’t read your settings file. Saving will replace it.")
+                    .font(.callout).fixedSize(horizontal: false, vertical: true)
             }
             status
-            if let path = preferences.settingsPath {
-                Text(path).font(.system(size: 10, design: .monospaced)).foregroundStyle(.tertiary)
-                    .lineLimit(2).truncationMode(.middle)
-                    .accessibilityLabel("Settings file: \(path)")
-            }
-            if let logs = preferences.logsDir { logsRow(logs) }
-            HStack(spacing: 8) {
-                Button { preferences.close() } label: { Text("Done").frame(width: 92) }
-                    .controlSize(.large).buttonStyle(.bordered).keyboardShortcut(.cancelAction)
-                Button { preferences.save(draft.stored, replace: replacing) } label: {
-                    Text(replacing ? "Replace and save" : "Save").frame(maxWidth: .infinity)
+            HStack(spacing: 10) {
+                action(draft == Draft(preferences.settings) ? "Done" : "Cancel", action: preferences.close)
+                    .frame(width: 112).keyboardShortcut(.cancelAction)
+                action(replacing ? "Replace and save" : "Save", primary: true) {
+                    preferences.save(draft.stored, replace: replacing)
                 }
-                .controlSize(.large).buttonStyle(.borderedProminent)
                 .keyboardShortcut("s", modifiers: .command)
-                .disabled(!draft.transcriptionReady || !draft.shortcutsValid || preferences.saving || !preferences.hasHelper)
-            }
+                .disabled(!draft.transcriptionReady || !draft.shortcutsValid || !preferences.hasHelper || enteringKey)
+            }.disabled(preferences.saving || preferences.changingKey)
         }
-        .onAppear {
-            // The system's own answer each time the page shows.
-            if let loginItem { loginStatus = loginItem.status() }
-        }
-        .onChange(of: preferences.settingsRevision) { _ in
-            draft = Draft(preferences.settings, fallbackModel: draft.modelID.isEmpty
-                          ? Self.firstInstalled(preferences) : draft.modelID)
-        }
+        .onAppear { if let loginItem { loginStatus = loginItem.status() } }
+        .onChange(of: preferences.settingsRevision) { draft = Draft(preferences.settings) }
+        .onChange(of: section) { enteringKey = false; newKey = "" }
     }
 
-    /// Where speech is transcribed. On this Mac is the default; External API
-    /// is the explicit opt-in that uploads each recording, labelled as such.
-    private var transcription: some View {
-        field("Transcription") {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(preferences.settings == nil ? "External API only · Save to enable uploads" : "External API only")
-                    .font(.callout.weight(.medium))
-                if draft.external {
-                    external
-                } else if !preferences.hasLocalEngine {
-                    Text("This build has no on-device engine. Choose External API, or install the full build.")
-                        .font(.system(size: 11)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-                } else {
-                    Text("Audio and transcripts stay on this Mac.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
-                }
-            }
+    @ViewBuilder private var writing: some View {
+        HStack {
+            Text("Transcript editor")
+            Spacer()
+            Picker("Editor", selection: $draft.editorMode) {
+                Text("Standard").tag("standard")
+                Text("Vim").tag("vim")
+            }.pickerStyle(.segmented).labelsHidden().frame(width: 160)
+        }
+        Divider()
+        field("Vocabulary, one term per line") {
+            TextEditor(text: $draft.vocabulary).font(.body).frame(height: 104)
+                .scrollContentBackground(.hidden).padding(6)
+                .background(.background, in: RoundedRectangle(cornerRadius: 9))
+                .accessibilityLabel("Vocabulary, one term per line")
+        }
+        if draft.provider == "openrouter" && draft.useStreaming {
+            Text("OpenRouter streaming doesn’t send vocabulary.").font(.callout).foregroundStyle(.secondary)
+        } else {
+            vocabularyControl(preferences.presets[draft.provider])
         }
     }
 
     private static let providers = [("openai", "OpenAI"), ("openrouter", "OpenRouter"), ("custom", "Custom")]
 
-    @ViewBuilder private var external: some View {
+    @ViewBuilder private var providerSettings: some View {
         let preset = preferences.presets[draft.provider]
-        let destination = draft.provider == "custom"
-            ? (draft.baseURL.isEmpty ? "the address below" : draft.baseURL) : preset?.baseUrl ?? providerName(draft.provider)
-        Label {
-            Text("Audio goes to \(destination). If transcription fails, ouvi won’t try another provider.")
-        } icon: { Image(systemName: "cloud") }
-            .fixedSize(horizontal: false, vertical: true)
-            .font(.system(size: 11)).foregroundStyle(.orange)
-            .accessibilityLabel("External API: audio leaves this Mac")
-        if preferences.engines != nil, !preferences.hasRemoteEngine {
-            Text("This build does not include external transcription.")
-                .font(.system(size: 11)).foregroundStyle(.orange)
+        HStack {
+            Text("Provider").frame(width: 62, alignment: .leading)
+            Spacer()
+            Picker("Provider", selection: Binding(get: { draft.provider }, set: { draft.choose(provider: $0) })) {
+                ForEach(Self.providers, id: \.0) { Text($0.1).tag($0.0) }
+            }.labelsHidden()
         }
-        Picker("Provider", selection: Binding(get: { draft.provider }, set: { draft.choose(provider: $0) })) {
-            ForEach(Self.providers, id: \.0) { Text($0.1).tag($0.0) }
-        }
-        .onChange(of: draft.provider) { _ in enteringKey = false; newKey = "" }
+        .onChange(of: draft.provider) { enteringKey = false; newKey = "" }
         if draft.provider == "custom" {
             TextField("https://…/v1", text: $draft.baseURL)
                 .textFieldStyle(.roundedBorder).font(.system(size: 12, design: .monospaced))
                 .autocorrectionDisabled().accessibilityLabel("Base URL")
         }
         externalModel(draft.provider == "custom" ? nil : preset)
+        Divider()
+        if draft.provider == "custom" && (preferences.settings?.baseUrl == nil || draft.baseURL != preferences.settings?.baseUrl) {
+            Text("Save the address before adding a key. A key for another address must be removed or replaced.")
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
+        } else {
+            apiKey
+        }
+        Divider()
         streaming
             .onChange(of: [draft.provider, draft.externalModel, draft.baseURL]) {
                 guard draft.stored != preferences.settings else { return }
@@ -288,19 +261,13 @@ struct SettingsView: View {
                 checkedModel = nil
                 checkStatus = ""
             }
-        if !(draft.provider == "openrouter" && draft.useStreaming) {
-            vocabularyControl(preset)
-        }
-        if draft.provider == "custom" && (preferences.settings?.baseUrl == nil || draft.baseURL != preferences.settings?.baseUrl) {
-            Text("Save the address before adding a key. A key for another address must be removed or replaced.")
-                .font(.callout).fixedSize(horizontal: false, vertical: true)
-        } else {
-            apiKey
-        }
+        let destination = preset?.baseUrl ?? (draft.baseURL.isEmpty ? "your custom endpoint" : draft.baseURL)
+        Label(draft.useStreaming ? "Audio streams to \(destination) as you speak." : "Audio goes to \(destination) when you stop.", systemImage: "cloud")
+            .font(.callout).foregroundStyle(.secondary).lineLimit(3).truncationMode(.middle).help(destination)
     }
 
     @ViewBuilder private func vocabularyControl(_ preset: ProviderPreset?) -> some View {
-        Toggle("Also send vocabulary as a hint", isOn: $draft.sendVocabulary).toggleStyle(.checkbox)
+        Toggle(isOn: $draft.sendVocabulary) { HStack { Text("Send vocabulary to provider"); Spacer() } }.toggleStyle(.switch)
         if let note = vocabularyNote(draft.suggestion(preset)) {
             Text(note.text).font(.system(size: 11)).foregroundStyle(note.warning ? Color.orange : Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -312,11 +279,10 @@ struct SettingsView: View {
         let discover = settings.provider == "openrouter" && settings.presetStreaming == nil
         let available = settings.presetStreaming ?? (!discover || checkedModel == settings.model)
         return VStack(alignment: .leading, spacing: 5) {
-            Toggle("Use streaming", isOn: $draft.useStreaming).toggleStyle(.checkbox)
+            Toggle(isOn: $draft.useStreaming) { HStack { Text("Stream audio"); Spacer() } }.toggleStyle(.switch).font(.body)
                 .disabled(!available && !draft.useStreaming)
             if draft.useStreaming {
-                Text("Audio leaves this Mac as you speak. Cancel stops streaming but can’t take back audio already sent.")
-                    .foregroundStyle(.orange)
+                Text("Cancel can’t take back audio already sent.").foregroundStyle(.secondary)
                 if settings.provider == "openrouter" { Text("Scribe streams without vocabulary hints.") }
             } else if settings.streamOnly {
                 Text("Streaming required. Turn it on or choose another model before saving.")
@@ -326,7 +292,7 @@ struct SettingsView: View {
                 Text("Support unknown. Requires OpenAI Realtime transcription.")
             }
             if settings.provider == "openai" && settings.model == "gpt-transcribe" {
-                Text("GPT Transcribe can stream audio. Text arrives after Stop. For live text, choose GPT Live Transcribe.")
+                Text("Text arrives after Stop. Choose GPT Live Transcribe for a live preview.").foregroundStyle(.secondary)
             }
             if discover {
                 Button("Check streaming with OpenRouter") {
@@ -349,34 +315,24 @@ struct SettingsView: View {
     @ViewBuilder private func externalModel(_ preset: ProviderPreset?) -> some View {
         if let preset, !preset.models.isEmpty {
             let choice = draft.modelChoice(preset)
-            HStack(spacing: 8) {
+            HStack {
+                Text("Model").frame(width: 62, alignment: .leading)
+                Spacer()
                 Picker("Model", selection: Binding(get: { choice },
                                                    set: { draft.choose(model: $0, preset: preset) })) {
                     ForEach(preset.models) { model in
-                        Text(model.name + (model.streaming.map { $0 ? " · Streaming" : " · File only" } ?? "")).tag(model.id)
+                        Text(model.name).tag(model.id)
                     }
                     Divider()
                     Text("Other…").tag(Draft.other)
                 }
-                .labelsHidden().accessibilityLabel("External model")
+                .labelsHidden()
+                .help(choice == Draft.other ? "Enter a model ID" : choice)
             }
-            Group {
-                if choice == Draft.other {
-                    TextField("Model ID, such as \(preset.model)", text: $draft.externalModel)
-                        .textFieldStyle(.roundedBorder).font(.system(size: 12, design: .monospaced))
-                        .autocorrectionDisabled().accessibilityLabel("Other model ID")
-                } else {
-                    let isDefault = choice == preset.model
-                    // "· default" only where it fits on the ID's line.
-                    ViewThatFits(in: .horizontal) {
-                        Text(isDefault ? "\(choice) · default" : choice).lineLimit(1)
-                        Text(choice)
-                    }
-                    .font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Model ID: \(choice)\(isDefault ? ", the default" : "")")
-                }
+            if choice == Draft.other {
+                TextField("Model ID, such as \(preset.model)", text: $draft.externalModel)
+                    .textFieldStyle(.roundedBorder).font(.system(size: 12, design: .monospaced))
+                    .autocorrectionDisabled().accessibilityLabel("Other model ID")
             }
         } else {
             HStack(spacing: 8) {
@@ -393,7 +349,7 @@ struct SettingsView: View {
     /// the vocabulary is being sent.
     private func vocabularyNote(_ model: PresetModel?) -> (text: String, warning: Bool)? {
         let sending = draft.sendVocabulary
-        let unknown = sending ? ("Ouvi can't tell whether this model uses the vocabulary.", false) : nil
+        let unknown = sending ? ("ouvi can’t tell whether this model uses vocabulary hints.", false) : nil
         guard let model else { return unknown }
         switch model.vocabulary {
         case "used":
@@ -408,17 +364,6 @@ struct SettingsView: View {
         }
     }
 
-    /// Under the vocabulary: why External API will not use it, if it won't.
-    private var vocabularyUnused: String? {
-        guard draft.external else { return nil }
-        if draft.provider == "openrouter" && draft.useStreaming { return "Vocabulary stays on this Mac with Scribe." }
-        guard draft.sendVocabulary else { return "Not sent to the External API while Also send vocabulary as a hint is off." }
-        if let model = draft.suggestion(preferences.presets[draft.provider]), model.vocabulary == "ignored" {
-            return "Not used: \(model.name) ignores the vocabulary."
-        }
-        return nil
-    }
-
     /// Only whether a key is saved; Replace and Remove apply at once, through
     /// the helper, into the macOS Keychain.
     @ViewBuilder private var apiKey: some View {
@@ -426,9 +371,9 @@ struct SettingsView: View {
         let saved = preferences.apiKeys[provider] == true
         HStack(spacing: 8) {
             Text("API key").fixedSize()
-            Label(saved ? "Saved" : "Not set", systemImage: saved ? "key.fill" : "key")
+            Label(saved ? "Saved" : (provider == "custom" ? "Optional" : "Required"), systemImage: saved ? "key.fill" : "key")
                 .font(.system(size: 12, weight: .medium)).lineLimit(1).fixedSize()
-                .foregroundStyle(saved ? Color.secondary : Color.orange)
+                .foregroundStyle(.secondary)
                 .accessibilityLabel(saved ? "API key saved in Keychain" : "API key not set")
             Spacer(minLength: 0)
             if !enteringKey {
@@ -457,46 +402,25 @@ struct SettingsView: View {
         }
     }
 
-    @ViewBuilder private var model: some View {
-        let installed = preferences.models.filter { $0.installed == "installed" }
-        field("Model") {
-            if installed.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("No model is downloaded yet.").foregroundStyle(.secondary)
-                    Button("Download a model…") { preferences.open(.models) }
-                }
-            } else {
-                HStack {
-                    Picker("Model", selection: $draft.modelID) {
-                        ForEach(installed) { Text($0.name).tag($0.id) }
-                        if !installed.contains(where: { $0.id == draft.modelID }) {
-                            Text(draft.modelID.isEmpty ? "Choose…" : modelDisplayName(draft.modelID) + " (not downloaded)")
-                                .tag(draft.modelID)
-                        }
-                    }
-                    .labelsHidden()
-                    Button("Models…") { preferences.open(.models) }.controlSize(.small)
-                }
-            }
-        }
-    }
-
     /// Typed in the config syntax, with the parsed chord beside each. Record and
     /// Cancel work from any app; Copy and Dismiss only in review.
     private var shortcuts: some View {
-        field("Shortcuts") {
-            VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 12) {
+            field("In any app") {
                 shortcutRow("Record", placeholder: Shortcut.defaultRecord, text: $draft.recordShortcut)
                 shortcutRow("Cancel", placeholder: Shortcut.defaultCancel, text: $draft.cancelShortcut)
-                shortcutRow("Copy", placeholder: Shortcut.defaultCopy, text: $draft.copyShortcut,
-                            accessibility: "Copy and close")
+                Text("Hold Record to talk, or tap to start and tap again to stop.").font(.callout).foregroundStyle(.secondary)
+            }
+            Divider()
+            field("While reviewing a transcript") {
+                shortcutRow("Copy all", placeholder: Shortcut.defaultCopy, text: $draft.copyShortcut)
                 shortcutRow("Dismiss", placeholder: Shortcut.defaultDismiss, text: $draft.dismissShortcut)
                 if draft.shortcutsConflict {
                     Text("Each shortcut needs a different chord.")
                         .font(.system(size: 11)).foregroundStyle(.orange)
                 }
-                Text("Hold Record to talk, or tap it to start and again to stop. Copy and Dismiss work only while a transcript is in review; without cmd, the editor (Vim keys) may take them. Modifiers cmd, ctrl, option, shift; keys a–z, 0–9, f1–f12, space, return, tab, escape, by US key position.")
-                    .font(.system(size: 10)).foregroundStyle(.secondary)
+                Text("Combine cmd, ctrl, option or shift with a key, like cmd+shift+c. Use cmd to avoid Vim conflicts.")
+                    .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let issue = preferences.shortcutIssue {
                     Text(issue).font(.system(size: 11)).foregroundStyle(.orange)
@@ -506,30 +430,27 @@ struct SettingsView: View {
         }
     }
 
-    private func shortcutRow(_ label: String, placeholder: String, text: Binding<String>,
-                             accessibility: String? = nil) -> some View {
+    private func shortcutRow(_ label: String, placeholder: String, text: Binding<String>) -> some View {
         let parsed = Shortcut(text.wrappedValue)
-        let name = accessibility ?? label
         return HStack(spacing: 8) {
             Text(label).frame(width: 52, alignment: .leading)
             TextField(placeholder, text: text)
                 .textFieldStyle(.roundedBorder)
                 .font(.system(size: 12, design: .monospaced))
                 .autocorrectionDisabled()
-                .accessibilityLabel("\(name) shortcut")
+                .accessibilityLabel("\(label) shortcut")
             Text(parsed?.display ?? "Not valid")
                 .font(.system(size: 12, weight: parsed == nil ? .regular : .medium))
                 .foregroundStyle(parsed == nil ? Color.orange : Color.secondary)
                 .frame(width: 64, alignment: .leading)
-                .accessibilityLabel(parsed.map { "\(name) shortcut is \($0.display)" } ?? "\(name) shortcut is not valid")
+                .accessibilityLabel(parsed.map { "\(label) shortcut is \($0.display)" } ?? "\(label) shortcut is not valid")
         }
     }
 
-    /// Where `app.log` and `server.log` are; content-free (TDD §10).
     private func logsRow(_ path: String) -> some View {
         HStack(spacing: 8) {
-            Text("Logs").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-            Text(path).font(.system(size: 10, design: .monospaced)).foregroundStyle(.tertiary)
+            Text("Logs").font(.callout.weight(.semibold)).foregroundStyle(.secondary)
+            Text(path).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
                 .lineLimit(1).truncationMode(.middle)
                 .accessibilityLabel("Logs folder: \(path)")
             Spacer(minLength: 0)
@@ -542,16 +463,16 @@ struct SettingsView: View {
     /// Applies at once, outside the Save draft.
     private func login(_ item: LoginItem) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Toggle("Open at login", isOn: Binding(
+            Toggle(isOn: Binding(
                 get: { loginStatus != .disabled },
                 set: { on in
                     loginFailed = !item.set(on)
                     loginStatus = item.status()
-                }))
-                .toggleStyle(.checkbox)
+                })) { HStack { Text("Open at login"); Spacer() } }
+                .toggleStyle(.switch)
             if loginStatus == .requiresApproval {
                 HStack(spacing: 8) {
-                    Text("Allow Ouvi in Login Items to finish.").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text("Allow ouvi in Login Items to finish.").font(.system(size: 11)).foregroundStyle(.secondary)
                     Button("Open Login Items") { item.openSettings() }.controlSize(.small)
                 }
             }
@@ -570,7 +491,11 @@ struct SettingsView: View {
         } else if let failure = preferences.saveFailure {
             Text(Self.explain(failure)).font(.system(size: 11)).foregroundStyle(.orange)
                 .fixedSize(horizontal: false, vertical: true)
-        } else if preferences.saved {
+        } else if section != .shortcuts && !draft.shortcutsValid {
+            Text("Check the Shortcuts tab for invalid or repeated keys.").font(.callout)
+        } else if section != .provider && !draft.transcriptionReady {
+            Text("Finish setup in the Provider tab before saving.").font(.callout)
+        } else if preferences.saved && draft.stored == preferences.settings {
             Label("Saved. The next recording uses these settings.", systemImage: "checkmark")
                 .font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
         }
@@ -589,7 +514,7 @@ struct SettingsView: View {
 
     private func field<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(label).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+            Text(label).font(.callout.weight(.semibold)).foregroundStyle(.secondary)
             content()
         }
     }

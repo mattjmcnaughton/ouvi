@@ -79,7 +79,7 @@ public final class DictationController {
                 self.capture = capture
                 try capture.start()
                 guard presentation.admit(requestID: id, editorMode: admission.editorMode,
-                                         modelID: admission.modelID, language: admission.language,
+                                         modelID: admission.modelID,
                                          provider: admission.provider) else {
                     capture.stop(); request.cancel(); return
                 }
@@ -149,20 +149,18 @@ public final class DictationController {
     private func fail(_ error: Error, id: UUID) {
         guard presentation.requestID == id else { return }
         let issue: DemoIssue
-        var detail: String?
         let code: String
-        if let failure = error as? BackendFailure { issue = failure.issue; detail = failure.detail; code = failure.code }
+        if let failure = error as? BackendFailure { issue = failure.issue; code = failure.code }
         else if let failure = error as? CaptureFailure {
             switch failure {
             case .permission: issue = .microphonePermission; code = "microphone_permission"
             case .device: issue = .microphoneUnavailable; code = "microphone_failed"
             case .invalidAudio: issue = .microphoneUnavailable; code = "capture_invalid"
             }
-        } else { issue = .serverUnavailable; code = "unreachable" }
-        // The code and issue only; `detail` names the settings file and is never logged.
+        } else { issue = .workerFailed; code = "generic_failure" }
         log.record(.dictationFailed, AppLogFields(code: code, stage: issue.rawValue))
         // Showing an error discards local generations/editor before releasing resources.
-        presentation.show(issue: issue, detail: detail)
+        presentation.show(issue: issue)
         request?.cancel(); request = nil
         capture?.stop(); capture = nil
     }

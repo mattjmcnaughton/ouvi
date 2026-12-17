@@ -26,6 +26,8 @@ struct ReviewEditor: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
         scroll.borderType = .noBorder
         let text = ReviewTextView(frame: scroll.bounds)
         text.isVerticallyResizable = true
@@ -108,10 +110,13 @@ final class ReviewTextView: NSTextView, NSTextViewDelegate {
         isAutomaticLinkDetectionEnabled = false
         usesFindPanel = false
         isIncrementalSearchingEnabled = false
-        font = .systemFont(ofSize: 14)
+        font = .systemFont(ofSize: 15)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 3
+        defaultParagraphStyle = paragraph
         textColor = .labelColor
-        backgroundColor = .textBackgroundColor
-        textContainerInset = NSSize(width: 10, height: 12)
+        drawsBackground = false
+        textContainerInset = NSSize(width: 10, height: 14)
         setAccessibilityLabel("Transcript editor")
         string = text
         indexText()
