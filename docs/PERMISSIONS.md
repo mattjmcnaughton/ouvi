@@ -10,7 +10,7 @@ optional or only shows up after an update.
 | [Microphone](#microphone) | Yes | System Settings › Privacy & Security › Microphone |
 | [Keychain](#keychain) | Only if you save an API key | A Keychain prompt, after updates |
 | [Open at login](#open-at-login) | Optional, off by default | System Settings › General › Login Items |
-| [Accessibility](#accessibility) | Optional, coming with Dictate into apps | System Settings › Privacy & Security › Accessibility |
+| [Accessibility](#accessibility) | Optional, only for Dictate into apps | System Settings › Privacy & Security › Accessibility |
 
 ouvi doesn't ask for [anything else](#what-ouvi-doesnt-ask-for). Screenshots
 are from macOS 27, except where a section says otherwise. Earlier versions
@@ -181,9 +181,8 @@ Only the app itself can remove its login item, so do this before you delete it.
 
 ## Accessibility
 
-> **Coming with Dictate into apps.** This section describes a feature that is
-> on the `feat/auto-paste` branch and not yet in a release. Released versions
-> of ouvi never ask for Accessibility.
+> **Only for Dictate into apps.** ouvi never asks for Accessibility unless you
+> turn that feature on. Versions before Dictate into apps never ask for it.
 
 **What it's for.** **Dictate into apps** is an optional second shortcut
 (⌃⌥⇧Space by default) that puts the transcript straight into the text field
@@ -234,12 +233,22 @@ System & App Protection Override**, which **Allow…** opens.
 3. Add at least one app, click **Done**, and enter your password if macOS
    asks.
 
-We haven't yet confirmed that Dictate into apps works with **Choose Apps**. If
+These steps were captured on macOS 27.3. We haven't yet confirmed that
+Dictate into apps works with **Choose Apps**. If
 it doesn't paste into an app you listed, use Override System Protections
 instead.
 
+**Allow it to control the computer too.** Pressing ⌘V or typing for you needs
+a second permission: macOS must also let ouvi send keystrokes. Without it,
+macOS silently drops ouvi's keystrokes. Once Accessibility is on, ouvi asks
+for this the next time you click **Allow…** or press the into-app shortcut.
+Depending on your macOS version, ouvi appears for it in Accessibility or in
+**Privacy & Security › Input Monitoring**. Turn ouvi on wherever macOS shows
+it. ouvi shows **Accessibility allowed** only when it has both.
+
 **How to check or revoke it.** In ouvi, **Settings › Shortcuts** shows
-**Accessibility allowed** or **Needs Accessibility**. To revoke it, turn ouvi
+**Accessibility allowed** or **Needs Accessibility**, with a **How to allow
+it** link to this section. To revoke it, turn ouvi
 off in System Settings or remove it with **−**, or run:
 
 ```sh
@@ -258,8 +267,11 @@ works.
 
 ## What ouvi doesn't ask for
 
-- **Input Monitoring.** The global shortcuts use a macOS hot-key API that
-  reports only ouvi's own key combinations, so ouvi never sees other keys.
+- **Input Monitoring, to read keys.** The global shortcuts use a macOS
+  hot-key API that reports only ouvi's own key combinations, so ouvi never
+  sees other keys. (Dictate into apps may list ouvi under Input Monitoring,
+  because macOS files the permission to send keystrokes there on some
+  versions. ouvi sends keys but never reads them.)
 - **Screen Recording, Contacts, Location, Camera, Notifications.** Not used.
 - **Files and folders.** ouvi's settings, logs and default transcript folder
   live in your home folder outside Desktop, Documents and Downloads, which
