@@ -36,13 +36,16 @@ public struct PasteTarget {
 /// selection range; posts ⌘V or typed text, and never Return.
 @MainActor
 public enum AutoPaste {
-    public static var trusted: Bool { AXIsProcessTrusted() }
+    /// Accessibility, and permission to post keyboard events: macOS drops
+    /// events silently without the second, so a paste would vanish.
+    public static var trusted: Bool { AXIsProcessTrusted() && CGPreflightPostEventAccess() }
 
     /// Adds ouvi to System Settings › Accessibility (switched off) and shows
     /// macOS's own prompt, which macOS limits to once per launch.
     public static func requestTrust() {
         let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
-        _ = AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
+        if !AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary) { return }
+        _ = CGRequestPostEventAccess()
     }
 
     /// The permissions guide, which shows the steps for each macOS version.
