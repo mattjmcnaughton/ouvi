@@ -175,24 +175,19 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
 
     private func reflect(_ stage: DemoStage) {
         followPanel()
-        let symbol: String, state: String
+        let symbol: String?, state: String
         switch stage {
-        case .ready, .cancelled, .noSpeech: (symbol, state) = ("mic", "Ready")
-        case .awaitingAdmission: (symbol, state) = ("mic", "Preparing to record")
-        case .recording: (symbol, state) = ("mic.fill", "Recording")
-        case .transcribing: (symbol, state) = ("waveform", "Transcribing")
+        case .ready, .cancelled, .noSpeech: (symbol, state) = (nil, "Ready")
+        case .awaitingAdmission: (symbol, state) = (nil, "Preparing to record")
+        case .recording: (symbol, state) = (nil, "Recording")
+        case .transcribing: (symbol, state) = (nil, "Transcribing")
         case .fallback: (symbol, state) = ("text.cursor", "Transcript ready to review")
         case .issue: (symbol, state) = ("exclamationmark.triangle", "Needs attention")
         }
         let name = synthetic ? "ouvi synthetic demo" : Preferences.appName
-        var image = NSImage(systemSymbolName: symbol, accessibilityDescription: name)
-        if stage == .recording {
-            // Template images take the menu bar's colour; recording is the one
-            // state drawn in the system red instead.
-            image = image?.withSymbolConfiguration(.init(paletteColors: [.systemRed]))
-            image?.isTemplate = false
-        }
-        statusItem.button?.image = image
+        statusItem.button?.image = symbol.map { NSImage(systemSymbolName: $0, accessibilityDescription: name) }
+            ?? StatusIcon.ring(recording: stage == .recording, accessibilityDescription: name)
+        pulseStatusItem(stage == .transcribing)
         statusState = state
         labelStatusItem()
         // The macOS microphone prompt closes the transient popover. Only for the
@@ -212,6 +207,25 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
                 showPopoverForKeyboard()
             }
         }
+    }
+
+    /// Transcribing breathes the ring between full and dimmed ink; with Reduce
+    /// Motion it holds dimmed instead.
+    private func pulseStatusItem(_ on: Bool) {
+        guard let button = statusItem.button else { return }
+        button.wantsLayer = true
+        button.layer?.removeAnimation(forKey: "pulse")
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        button.alphaValue = on && reduceMotion ? 0.45 : 1
+        guard on, !reduceMotion else { return }
+        let pulse = CABasicAnimation(keyPath: "opacity")
+        pulse.fromValue = 1
+        pulse.toValue = 0.35
+        pulse.duration = 0.8
+        pulse.autoreverses = true
+        pulse.repeatCount = .infinity
+        pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        button.layer?.add(pulse, forKey: "pulse")
     }
 
     @objc private func togglePopover() {
