@@ -46,6 +46,18 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
                                       styleMask: [.borderless, .nonactivatingPanel],
                                       backing: .buffered, defer: true)
     private var panelShown = false
+    /// A shortcut's request is waiting for its microphone before the panel shows.
+    private var panelDue = false
+    /// The hints for the request the panel shows: its own chord, and where an
+    /// into-app request will put the text.
+    private var panelHints: PanelShortcuts?
+    private var listeningObserver: AnyCancellable?
+    /// The view inside the panel's backdrop that hosts the surface.
+    private var panelContent: NSView?
+    /// The panel's top-left corner on screen; it grows and shrinks below it.
+    private var panelAnchor = NSPoint.zero
+    /// The size the panel has or is moving to.
+    private var panelSize = NSSize.zero
     /// The frontmost application when a shortcut started the request.
     private var previousApp: NSRunningApplication?
     private var gesture = ShortcutGesture()
@@ -154,6 +166,7 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
     private func showPopover() {
         guard let button = statusItem.button else { return }
         // The same surface, in the same state, moves back from the panel.
+        panelDue = false
         hidePanel(returnFocus: false)
         limitPages(to: button.window?.screen)
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
@@ -188,6 +201,7 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func reflect(_ stage: DemoStage) {
+        showDuePanel()
         followPanel()
         let symbol: String?, state: String
         switch stage {
@@ -325,22 +339,17 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
         panel.isFloatingPanel = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.hidesOnDeactivate = false
+        // The panel fades itself. Left to the system, ordering it out and back
+        // to return the keys after Copy blinks it off screen on macOS 26.
+        panel.animationBehavior = .none
         panel.becomesKeyOnlyIfNeeded = false
         panel.isReleasedWhenClosed = false
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
-        // OuviView paints no background; the panel supplies the system
-        // material, as the popover does.
-        let backdrop = NSVisualEffectView()
-        backdrop.material = .popover
-        backdrop.blendingMode = .behindWindow
-        backdrop.state = .active
-        backdrop.wantsLayer = true
-        backdrop.layer?.cornerRadius = 22
-        backdrop.layer?.cornerCurve = .continuous
-        backdrop.layer?.masksToBounds = true
+        let (backdrop, content) = Self.panelBackdrop()
         panel.contentView = backdrop
+        panelContent = content
 
         // The helper reports the logs folder with the settings; nothing is
         // written before it does.
@@ -362,13 +371,20 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
                 applyShortcuts(preferences.settings)
                 labelStatusItem()
             }
+        listeningObserver = presentation.$recordingStarted.compactMap { $0 }.receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.showDuePanel() }
         copyObserver = presentation.$copied.receive(on: DispatchQueue.main).sink { [weak self] copied in
             guard let self, copied else { return }
             // Every full-transcript copy: Copy all, its chord, or Select All then Copy.
             appLog.record(.reviewCopied)
             copiedInPanel()
         }
-        sizeObserver = surface.publisher(for: \.preferredContentSize).receive(on: DispatchQueue.main)
+        // In the panel the surface keeps its own height, pinned to the top
+        // edge, and the panel follows it. Key-value observing the controller's
+        // preferredContentSize reports nothing on macOS 26 and later.
+        surface.view.postsFrameChangedNotifications = true
+        sizeObserver = NotificationCenter.default.publisher(for: NSView.frameDidChangeNotification, object: surface.view)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.fitPanel(placing: false) }
         preferences.loadSettings()
     }
@@ -446,6 +462,7 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
         microphonePromptExpected = false
         preferences.close()
         delivery = nil
+        panelHints = nil
         var destination: String?
         if intoApp {
             let target = AutoPaste.focusedTextField()
@@ -463,33 +480,125 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
             destination = delivery.appName.map { live ? "Types into \($0) as you speak." : "Pastes into \($0) when done." }
                 ?? "No text field has focus, so this opens for review."
         }
-        showPanel()
         if let registered {
             let display = intoApp ? (pasteDisplay ?? registered.record) : registered.record
-            surface.rootView = surface.rootView.inPanel(PanelShortcuts(record: display, cancel: registered.cancel,
-                                                                       destination: destination))
+            panelHints = PanelShortcuts(record: display, cancel: registered.cancel, destination: destination)
         }
+        // The microphone opens first and the panel follows it, so drawing the
+        // panel never delays the first words, and it arrives already Listening.
+        // A microphone slow to open, or a request already under way, shows it
+        // anyway.
         dictation.record(source: .shortcut, delivery: delivery)
+        panelDue = true
+        showDuePanel()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.showDuePanel(waiting: false) }
+    }
+
+    /// Shows the panel a shortcut asked for once there is something to show:
+    /// the open microphone, or whatever the request came to instead.
+    private func showDuePanel(waiting: Bool = true) {
+        guard panelDue else { return }
+        let stage = presentation.stage
+        if waiting, stage == .awaitingAdmission, presentation.recordingStarted == nil { return }
+        panelDue = false
+        // Ready: the request ended before it showed anything.
+        guard stage != .ready else { return }
+        showPanel()
+        followPanel()
+    }
+
+    /// The panel's backdrop and the view in it that hosts the surface. OuviView
+    /// paints no background; the panel supplies the system's, as the popover
+    /// does: Liquid Glass where macOS has it, the popover material before.
+    private static func panelBackdrop() -> (backdrop: NSView, content: NSView) {
+        let radius: CGFloat = 22
+        let content = NSView()
+        content.wantsLayer = true
+        content.layer?.cornerRadius = radius
+        content.layer?.cornerCurve = .continuous
+        content.layer?.masksToBounds = true
+        #if compiler(>=6.2)
+        if #available(macOS 26, *) {
+            let glass = NSGlassEffectView()
+            glass.cornerRadius = radius
+            glass.contentView = content
+            return (glass, content)
+        }
+        #endif
+        let material = NSVisualEffectView()
+        material.material = .popover
+        material.blendingMode = .behindWindow
+        material.state = .active
+        // The mask shapes the material and, with it, the window's shadow; a
+        // layer's corner radius alone leaves the shadow's corners square.
+        let mask = NSImage(size: NSSize(width: radius * 2 + 1, height: radius * 2 + 1), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        mask.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        mask.resizingMode = .stretch
+        material.maskImage = mask
+        content.frame = material.bounds
+        content.autoresizingMask = [.width, .height]
+        material.addSubview(content)
+        return (material, content)
     }
 
     private func showPanel() {
         hideGeneration += 1
         if popover.isShown { popover.close() }
-        if !panelShown, let backdrop = panel.contentView {
-            // Detach from the popover before attaching here: one live surface,
-            // so the review editor and its presentation binding stay single.
-            popover.contentViewController = nil
-            surface.view.removeFromSuperview()
-            surface.view.translatesAutoresizingMaskIntoConstraints = true
-            surface.view.frame = backdrop.bounds
-            surface.view.autoresizingMask = [.width, .height]
-            backdrop.addSubview(surface.view)
-            panelShown = true
-            surface.rootView = surface.rootView.inPanel(registered)
-            fitPanel(placing: true)
-            appLog.record(.panelShown)
+        guard !panelShown, let content = panelContent else {
+            surface.rootView = surface.rootView.inPanel(panelHints ?? registered)
+            panel.alphaValue = 1 // A fade out was under way.
+            panel.orderFrontRegardless()
+            return
         }
+        // Detach from the popover before attaching here: one live surface,
+        // so the review editor and its presentation binding stay single.
+        popover.contentViewController = nil
+        surface.view.removeFromSuperview()
+        // Pinned to the top edge at its own height: the surface takes a new
+        // size at once and the panel's bottom edge then uncovers or covers it.
+        surface.view.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(surface.view)
+        NSLayoutConstraint.activate([
+            surface.view.topAnchor.constraint(equalTo: content.topAnchor),
+            surface.view.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            surface.view.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+        ])
+        panelShown = true
+        surface.rootView = surface.rootView.inPanel(panelHints ?? registered)
+        fitPanel(placing: true)
+        appLog.record(.panelShown)
+        // Fades in, and settles a few points down into place unless Reduce Motion is on.
+        let frame = panel.frame
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        panel.alphaValue = 0
+        if !still { panel.setFrame(frame.offsetBy(dx: 0, dy: 8), display: false) }
         panel.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.18
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = 1
+            if !still { panel.animator().setFrame(frame, display: true) }
+        }
+    }
+
+    /// Fades the panel out and then hides it. A newer show or hide wins.
+    private func fadePanel(then finish: @escaping () -> Void = {}) {
+        guard panelShown else { return }
+        hideGeneration += 1
+        let generation = hideGeneration
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.2
+            panel.animator().alphaValue = 0
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            guard let self, hideGeneration == generation, panelShown else { return }
+            hidePanel()
+            finish()
+        }
     }
 
     /// Follows the newest stage. Active work never takes the keyboard; review
@@ -508,7 +617,7 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
             let generation = hideGeneration
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
                 guard let self, hideGeneration == generation, presentation.stage == stage else { return }
-                hidePanel()
+                fadePanel()
             }
         case .ready:
             hidePanel()
@@ -516,11 +625,23 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Copy all succeeded in the panel: the text is on this Mac's clipboard, so
-    /// close, discard the review and give the keys back.
+    /// give the keys back at once, show Copied for a moment, then fade out and
+    /// discard the review.
     private func copiedInPanel() {
         guard panelShown, presentation.stage == .fallback, presentation.copied, !presentation.saveFailed else { return }
-        hidePanel()
-        presentation.reset()
+        // Ordering the panel out is what returns the keys to the user's app, so
+        // a paste straight after Copy lands there. Ordered back in the same
+        // turn, it stays on screen without them.
+        if panel.isKeyWindow {
+            panel.orderOut(nil)
+            panel.orderFrontRegardless()
+        }
+        hideGeneration += 1
+        let generation = hideGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+            guard let self, hideGeneration == generation, presentation.stage == .fallback, presentation.copied else { return }
+            fadePanel { [weak self] in self?.presentation.reset() }
+        }
     }
 
     private func hidePanel(returnFocus: Bool = true) {
@@ -530,7 +651,9 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
         appLog.record(.panelHidden)
         hideGeneration += 1
         panel.orderOut(nil)
-        surface.view.removeFromSuperview()
+        panel.alphaValue = 1
+        surface.view.removeFromSuperview() // Its constraints to the panel go with it.
+        surface.view.translatesAutoresizingMaskIntoConstraints = true
         surface.rootView = surface.rootView.inPanel(nil)
         popover.contentViewController = surface
         let previous = previousApp
@@ -549,25 +672,35 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Sized by the surface, like the popover; placed near the top centre of
-    /// the screen with the pointer, and kept there by its top edge.
+    /// the screen with the pointer, and kept there by its top edge. A change of
+    /// size slides the bottom edge unless Reduce Motion is on.
     private func fitPanel(placing: Bool) {
         guard panelShown else { return }
-        var size = surface.preferredContentSize
-        if size.width < 1 || size.height < 1 { size = surface.view.fittingSize }
+        let size = surface.view.fittingSize
         guard size.width >= 1, size.height >= 1 else { return }
-        let frame: NSRect
+        // Pages that differ by a fraction of a point are not worth a move.
+        guard placing || abs(size.width - panelSize.width) >= 1 || abs(size.height - panelSize.height) >= 1
+        else { return }
         if placing {
             let mouse = NSEvent.mouseLocation
             guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main
             else { return }
             let visible = screen.visibleFrame
-            frame = NSRect(x: visible.midX - size.width / 2, y: visible.maxY - size.height - 12,
-                           width: size.width, height: size.height)
-        } else {
-            frame = NSRect(x: panel.frame.minX, y: panel.frame.maxY - size.height,
-                           width: size.width, height: size.height)
+            panelAnchor = NSPoint(x: visible.midX - size.width / 2, y: visible.maxY - 12)
         }
-        panel.setFrame(frame, display: true)
+        panelSize = size
+        let frame = NSRect(x: panelAnchor.x, y: panelAnchor.y - size.height, width: size.width, height: size.height)
+        guard !placing, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            panel.setFrame(frame, display: true)
+            panel.invalidateShadow()
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.22
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            panel.animator().setFrame(frame, display: true)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) { [weak self] in self?.panel.invalidateShadow() }
     }
 
     @objc private func quit() { NSApp.terminate(nil) }

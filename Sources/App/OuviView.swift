@@ -96,40 +96,38 @@ public struct OuviView: View {
         !presentation.stage.active && presentation.stage != .fallback
     }
 
+    /// Names what the surface shows, so a new page fades in. The old page
+    /// leaves at once: two pages never share the surface or stretch it.
+    private var page: String {
+        if preferences.showingSettings && idle { return "settings" }
+        switch presentation.stage {
+        case .ready: return "ready"
+        // One page from the press of Record to the transcript: the trace stays
+        // put while the line above it and the buttons below follow the stage.
+        case .awaitingAdmission, .recording, .transcribing, .cleaning: return "capture"
+        case .fallback: return "review"
+        case .cancelled, .noSpeech, .issue: return "message"
+        }
+    }
+
+    private static let arrival = AnyTransition.asymmetric(insertion: .opacity, removal: .identity)
+
     public var body: some View {
+        let settings = preferences.showingSettings && idle
         VStack(spacing: 16) {
-            if preferences.showingSettings && idle {
-                SettingsView(preferences: preferences, loginItem: loginItem, revealLogs: revealLogs,
-                             heightLimit: pageHeightLimit, chooseFolder: chooseFolder, copy: copy, log: log)
-            } else {
-                header
-                switch presentation.stage {
-                case .ready: ready
-                case .cleaning:
-                    HStack(spacing: 10) {
-                        if !reduceMotion { ProgressView().controlSize(.small) }
-                        title("Cleaning up…")
-                    }.padding(.top, 12)
-                    caption("Sending transcript text to \(presentation.cleanupHost).")
-                    action("Cancel", action: cancel).keyboardShortcut(.cancelAction)
-                case .awaitingAdmission, .transcribing:
-                    if presentation.stage == .transcribing { trace.opacity(0.6) }
-                    HStack(spacing: 10) {
-                        if !reduceMotion { ProgressView().controlSize(.small) }
-                        title(presentation.stage == .transcribing ? "Transcribing…" : "Preparing microphone…")
-                    }.padding(.vertical, 12)
-                    action("Cancel", action: cancel).keyboardShortcut(.cancelAction)
-                case .recording: recording
-                case .fallback: review
-                case .cancelled:
-                    message("Recording cancelled", symbol: "mic.slash", detail: "Audio or text already sent can’t be recalled.")
-                    back
-                case .noSpeech:
-                    message("No speech detected", symbol: "waveform.slash", detail: "Check the input volume on your microphone and try again.")
-                    back
-                case .issue(let issue): recovery(issue)
+            if !settings { header }
+            // Only the arriving page fades. The header and the surface's size
+            // change at once; the popover and the panel move their own edges.
+            VStack(spacing: 0) {
+                if settings {
+                    SettingsView(preferences: preferences, loginItem: loginItem, revealLogs: revealLogs,
+                                 heightLimit: pageHeightLimit, chooseFolder: chooseFolder, copy: copy, log: log)
+                        .transition(Self.arrival)
+                } else {
+                    VStack(spacing: 16) { stagePage }.id(page).transition(Self.arrival)
                 }
             }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: page)
         }
         .padding(20)
         .frame(width: Self.width)
@@ -137,6 +135,21 @@ public struct OuviView: View {
         .onExitCommand {
             if !idle && presentation.stage != .fallback { cancel() }
             else if preferences.showingSettings { preferences.close() }
+        }
+    }
+
+    @ViewBuilder private var stagePage: some View {
+        switch presentation.stage {
+        case .ready: ready
+        case .awaitingAdmission, .recording, .transcribing, .cleaning: capture
+        case .fallback: review
+        case .cancelled:
+            message("Recording cancelled", symbol: "mic.slash", detail: "Audio or text already sent can’t be recalled.")
+            back
+        case .noSpeech:
+            message("No speech detected", symbol: "waveform.slash", detail: "Check the input volume on your microphone and try again.")
+            back
+        case .issue(let issue): recovery(issue)
         }
     }
 
@@ -182,12 +195,9 @@ public struct OuviView: View {
                 if let issue = preferences.shortcutIssue {
                     caption(issue)
                 } else if let shortcut = Shortcut(settings.recordShortcut) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 7) {
                         Text("Hold")
-                        Text(shortcut.display).fontWeight(.medium)
-                            .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 5))
-                            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.primary.opacity(0.14)))
+                        Keycaps(shortcut: shortcut.display)
                         Text("to talk from any app")
                     }.font(.callout).foregroundStyle(.secondary)
                 }
@@ -203,18 +213,34 @@ public struct OuviView: View {
         }
     }
 
-    @ViewBuilder private var recording: some View {
+    @ViewBuilder private var capture: some View {
+        let stage = presentation.stage
+        // The microphone opens before the helper has checked the settings, and
+        // the page says Listening only once it is open.
+        let listening = stage == .awaitingAdmission || stage == .recording
+        let open = presentation.recordingStarted != nil
+        let streaming = preferences.settings?.useStreaming == true
         HStack(spacing: 9) {
-            Circle().fill(.red).frame(width: 9, height: 9).padding(4)
-                .background(.red.opacity(0.14), in: Circle()).accessibilityHidden(true)
-            title("Listening")
+            if listening {
+                Circle().fill(.red).frame(width: 9, height: 9).padding(4)
+                    .background(.red.opacity(0.14), in: Circle()).opacity(open ? 1 : 0.35).accessibilityHidden(true)
+            } else if !reduceMotion {
+                ProgressView().controlSize(.small).frame(width: 17, height: 17)
+            }
+            switch stage {
+            case .transcribing: title("Transcribing…")
+            case .cleaning: title("Cleaning up…")
+            default: title(open ? "Listening" : "Preparing microphone…")
+            }
             Spacer()
-            if presentation.nearLimit { Text("Stops at 5:00").font(.callout).foregroundStyle(.secondary) }
-            ElapsedTime(started: presentation.recordingStarted, clock: clock)
-                .font(.system(size: 21, weight: .medium, design: .rounded).monospacedDigit())
-        }
-        trace
-        if preferences.settings?.useStreaming == true {
+            if listening {
+                if presentation.nearLimit { Text("Stops at 5:00").font(.callout).foregroundStyle(.secondary) }
+                ElapsedTime(started: presentation.recordingStarted, clock: clock)
+                    .font(.system(size: 21, weight: .medium, design: .rounded).monospacedDigit())
+            }
+        }.frame(height: 28)
+        LevelTrace(levels: presentation.levels).opacity(listening ? 1 : 0.6)
+        if listening && streaming {
             Text(presentation.livePreview.isEmpty ? "Streaming to your provider…" : String(presentation.livePreview.suffix(180)))
                 .font(.system(size: 15)).lineSpacing(3)
                 .lineLimit(3, reservesSpace: true).truncationMode(.head)
@@ -223,33 +249,25 @@ public struct OuviView: View {
                 .accessibilityLabel("Live preview: \(presentation.livePreview)")
         }
         HStack(spacing: 10) {
-            action("Cancel", action: cancel).frame(width: 112).keyboardShortcut(.cancelAction)
-            action("Stop", icon: "stop.fill", primary: true, action: stop).keyboardShortcut(.defaultAction)
+            action("Cancel", action: cancel).frame(width: listening ? 112 : nil).keyboardShortcut(.cancelAction)
+            if listening {
+                action("Stop", icon: "stop.fill", primary: true, action: stop).keyboardShortcut(.defaultAction)
+                    .disabled(!open)
+            }
         }
-        if let panelShortcuts {
-            caption("Release or press \(panelShortcuts.record) to stop. \(panelShortcuts.cancel) cancels."
-                    + (panelShortcuts.destination.map { "\n" + $0 } ?? ""))
-        } else if preferences.settings?.useStreaming == true {
+        // What the shortcut's request will do with the text, when it has a say.
+        let destination = panelShortcuts?.destination.map { "\n" + $0 } ?? ""
+        if stage == .cleaning {
+            caption("Sending transcript text to \(presentation.cleanupHost)." + destination)
+        } else if stage == .transcribing {
+            caption("Cancel can’t take back audio already sent." + destination)
+        } else if let panelShortcuts {
+            caption("Release or press \(panelShortcuts.record) to stop. \(panelShortcuts.cancel) cancels." + destination)
+        } else if streaming {
             caption("Cancel can’t take back audio already sent.")
         } else {
             caption("Return sends the recording. Escape discards it.")
         }
-    }
-
-    /// Each bar is one capture chunk. Empty slots stay dots until audio arrives.
-    private var trace: some View {
-        let levels = presentation.levels
-        let empty = Presentation.levelCount - levels.count
-        return voiceGradient.frame(height: 60).mask {
-            HStack(spacing: 0) {
-                ForEach(0..<Presentation.levelCount, id: \.self) { index in
-                    let level = index < empty ? 0 : CGFloat(levels[index - empty])
-                    Capsule().frame(width: 4, height: 4 + level * 56)
-                        .opacity(index < empty ? 0.25 : 1).frame(maxWidth: .infinity)
-                }
-            }
-        }
-        .accessibilityHidden(true)
     }
 
     @ViewBuilder private var review: some View {
@@ -341,15 +359,6 @@ public struct OuviView: View {
             title(text)
             caption(detail).padding(.horizontal, 12)
         }.padding(.bottom, 4)
-    }
-
-    private func title(_ text: String) -> some View {
-        Text(text).font(.system(size: 23, weight: .bold, design: .rounded)).accessibilityAddTraits(.isHeader)
-    }
-
-    private func caption(_ text: String) -> some View {
-        Text(text).font(.callout).lineSpacing(2).multilineTextAlignment(.center)
-            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
     private var settingsButton: some View {

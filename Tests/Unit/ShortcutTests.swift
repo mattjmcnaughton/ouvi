@@ -119,6 +119,12 @@ final class ReviewShortcutTests: XCTestCase {
         }
     }
 
+    func testKeycapsSplitADisplayedShortcutIntoItsKeys() throws {
+        XCTAssertEqual(Keycaps.caps(try XCTUnwrap(Shortcut(Shortcut.defaultRecord)).display), ["⌃", "⌥", "Space"])
+        XCTAssertEqual(Keycaps.caps(try XCTUnwrap(Shortcut("shift+cmd+c")).display), ["⇧", "⌘", "C"])
+        XCTAssertEqual(Keycaps.caps(try XCTUnwrap(Shortcut("cmd+minus")).display), ["⌘", "-"])
+    }
+
     func testReviewShortcutsFallBackToTheDefaults() throws {
         let copy = try XCTUnwrap(Shortcut("cmd+shift+c")), dismiss = try XCTUnwrap(Shortcut("cmd+shift+d"))
         XCTAssertEqual(ReviewShortcuts(nil).copy, copy)

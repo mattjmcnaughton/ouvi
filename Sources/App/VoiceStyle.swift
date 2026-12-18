@@ -13,9 +13,20 @@ struct Brand: View {
     }
 }
 
-/// Static illustration for the idle state, deliberately distinct from the live meter.
+/// Illustration for the idle state, deliberately distinct from the live meter.
+/// It drifts slowly while on screen, and holds still with Reduce Motion.
 struct SoundRibbon: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
+            // Both waves repeat every 10π of drift, so the wrap is seamless.
+            strands(drift: reduceMotion ? 0
+                    : (timeline.date.timeIntervalSinceReferenceDate * 0.35).truncatingRemainder(dividingBy: 10 * .pi))
+        }
+    }
+
+    private func strands(drift: Double) -> some View {
         Canvas { context, size in
             let stroke = GraphicsContext.Shading.linearGradient(Gradient(colors: spectrum),
                 startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0))
@@ -25,7 +36,7 @@ struct SoundRibbon: View {
                 for step in 0...240 {
                     let x = Double(step) / 240
                     let envelope = pow(sin(x * .pi), 2)
-                    let wave = sin(x * 17 - phase * 3.8) * 0.65 + sin(x * 29 + phase * 2) * 0.35
+                    let wave = sin(x * 17 - phase * 3.8 - drift) * 0.65 + sin(x * 29 + phase * 2 + drift * 0.6) * 0.35
                     let point = CGPoint(x: size.width * x, y: size.height * (0.5 + envelope * wave * 0.5))
                     if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
                 }
@@ -83,4 +94,63 @@ private struct MaterialButton: ButtonStyle {
             .brightness(configuration.isPressed ? -0.12 : 0)
             .opacity(enabled ? 1 : 0.46)
     }
+}
+
+/// The live meter: each bar is one capture chunk's loudness (0...1, oldest
+/// first). Slots not yet filled stay dots until audio arrives.
+struct LevelTrace: View {
+    let levels: [Float]
+    var height: CGFloat = 60
+
+    var body: some View {
+        let empty = max(Presentation.levelCount - levels.count, 0)
+        voiceGradient.frame(height: height).mask {
+            HStack(spacing: 0) {
+                ForEach(0..<Presentation.levelCount, id: \.self) { index in
+                    let level = index < empty ? 0 : CGFloat(levels[index - empty])
+                    Capsule().frame(width: 4, height: 4 + level * (height - 4))
+                        .opacity(index < empty ? 0.25 : 1).frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// A shortcut drawn as keys, one cap per modifier and one for the key:
+/// `⌃⌥Space` becomes ⌃ ⌥ Space.
+struct Keycaps: View {
+    let shortcut: String
+    var large = false
+
+    /// The caps for a `Shortcut.display` string: its modifiers, then its key.
+    nonisolated static func caps(_ shortcut: String) -> [String] {
+        let modifiers = shortcut.prefix { "⌃⌥⇧⌘".contains($0) }
+        let key = String(shortcut.dropFirst(modifiers.count))
+        return modifiers.map(String.init) + (key.isEmpty ? [] : [key])
+    }
+
+    var body: some View {
+        HStack(spacing: large ? 6 : 3) {
+            ForEach(Array(Self.caps(shortcut).enumerated()), id: \.offset) { _, key in
+                Text(key).lineLimit(1).fixedSize()
+                    .font(.system(size: large ? 17 : 12, weight: .medium, design: .rounded))
+                    .padding(.horizontal, large ? 10 : 5)
+                    .frame(minWidth: large ? 38 : 22, minHeight: large ? 36 : 21)
+                    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: large ? 9 : 5, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: large ? 9 : 5, style: .continuous)
+                        .strokeBorder(.primary.opacity(0.16)))
+            }
+        }
+        .accessibilityElement().accessibilityLabel(shortcut)
+    }
+}
+
+func title(_ text: String) -> some View {
+    Text(text).font(.system(size: 23, weight: .bold, design: .rounded)).accessibilityAddTraits(.isHeader)
+}
+
+func caption(_ text: String) -> some View {
+    Text(text).font(.callout).lineSpacing(2).multilineTextAlignment(.center)
+        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 }
