@@ -10,6 +10,9 @@ final class HelperRequest: DictationRequest {
     private var streamTask: Task<String, Error>?
     private nonisolated let pcm = OSAllocatedUnfairLock(initialState: Data())
     private let stopped = AsyncStream<Void>.makeStream()
+    // Replay the exact helper input, including the original settings fingerprint.
+    private var uploadInput: Data?
+    var canRetry: Bool { uploadInput != nil }
 
     init(settings: StoredSettings?, helper: URL, preview: @escaping @MainActor @Sendable (String) -> Void) {
         self.settings = settings
@@ -45,6 +48,7 @@ final class HelperRequest: DictationRequest {
     }
 
     func cancel() {
+        uploadInput = nil
         streamTask?.cancel()
         live?.continuation.finish()
         stopped.continuation.finish()
@@ -67,6 +71,7 @@ final class HelperRequest: DictationRequest {
             streamTask = task
             return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
         }
+        if let uploadInput { return try await run(["upload"], input: uploadInput) }
         var events = stopped.stream.makeAsyncIterator()
         guard await events.next() != nil, let settings else { throw CancellationError() }
         try Task.checkCancellation()
@@ -75,6 +80,7 @@ final class HelperRequest: DictationRequest {
         guard (1...maxPCM).contains(audio.count) else { throw BackendFailure(code: "invalid_audio") }
         withUnsafeBytes(of: UInt32(audio.count).littleEndian) { input.append(contentsOf: $0) }
         input.append(audio)
+        uploadInput = input
         return try await run(["upload"], input: input)
     }
 
@@ -84,6 +90,7 @@ final class HelperRequest: DictationRequest {
     }
 
     private func run(_ arguments: [String], input: Data) async throws -> String {
+        try Task.checkCancellation()
         let output = OSAllocatedUnfairLock(initialState: "")
         let exit = await Preferences.helper(helper)(arguments, input) { line in output.withLock { $0 = line } }
         try Task.checkCancellation()

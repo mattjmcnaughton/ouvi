@@ -48,6 +48,7 @@ public enum DemoStage: Equatable {
 public final class Presentation: ObservableObject {
     public static let fixture = "Let’s meet by the ferry terminal at nine and catch the first boat to the island."
     @Published public private(set) var stage: DemoStage = .ready
+    @Published private(set) var canRetry = false
     @Published public private(set) var transcript: String?
     @Published public private(set) var copied = false
     @Published private(set) var showingOriginal = false
@@ -65,6 +66,7 @@ public final class Presentation: ObservableObject {
     /// The provider and model for the active request, even if settings change.
     @Published public private(set) var modelID: String?
     @Published public private(set) var provider: String?
+    private(set) var endpointHost: String?
     /// When capture began, for the elapsed-time display.
     @Published public private(set) var recordingStarted: Date?
     /// Loudness of the most recent capture chunks (0...1, oldest first). A
@@ -89,11 +91,12 @@ public final class Presentation: ObservableObject {
     }
 
     public func admit(requestID: UUID, editorMode: EditorMode, modelID: String,
-                      provider: String, started: Date = Date()) -> Bool {
+                      provider: String, endpointHost: String? = nil, started: Date = Date()) -> Bool {
         guard self.requestID == requestID, stage == .awaitingAdmission else { return false }
         self.editorMode = editorMode
         self.modelID = modelID
         self.provider = provider
+        self.endpointHost = endpointHost
         editorLabel = editorMode == .vim ? "Vim · Normal" : "Standard"
         recordingStarted = started
         stage = .recording
@@ -162,15 +165,33 @@ public final class Presentation: ObservableObject {
         saveFailed = false
     }
 
+    func showUploadFailure(_ issue: DemoIssue) {
+        requestID = nil
+        canRetry = true
+        stage = .issue(issue)
+    }
+
+    func retry() -> UUID? {
+        guard canRetry else { return nil }
+        canRetry = false
+        let id = UUID()
+        requestID = id
+        stage = .transcribing
+        return id
+    }
+
     public func cancel() {
+        if canRetry { reset(); return }
         guard stage.active || stage == .fallback else { return }
         reset()
         stage = .cancelled
     }
 
     public func reset() {
+        canRetry = false
         modelID = nil
         provider = nil
+        endpointHost = nil
         livePreview = ""
         requestID = nil
         editorID = UUID()

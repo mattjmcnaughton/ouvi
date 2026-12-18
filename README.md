@@ -69,9 +69,10 @@ Both start **off**. You can use either without the other.
 
 ## Privacy
 
-- Audio goes only to Speech. Cleanup sends the finished transcript text, never audio, to its configured provider. Two services may see the content under separate retention policies. Cancel stops delivery to review but can't recall data already sent. Connections use HTTPS (plain HTTP only on loopback). There is no telemetry, retry, redirect or fallback to another provider.
+- Audio goes only to Speech. Cleanup sends the finished transcript text, never audio, to its configured provider. Two services may see the content under separate retention policies. Cancel stops delivery to review but can't recall data already sent. Connections use HTTPS (plain HTTP only on loopback). There is no telemetry, automatic retry, redirect or fallback to another provider.
 - History is plain text, one dated `.txt` file (`0600`) in a private folder (`0700`). The default is `$XDG_STATE_HOME/ouvi/transcripts` or `~/.local/state/ouvi/transcripts`, outside iCloud Drive by default. **Change…** uses `ouvi-transcripts` inside the folder you pick, without changing the parent's permissions or moving past files. Choose a local folder to avoid sync. Spotlight may index files and Time Machine may back them up. Disabling history doesn't delete files or backups. There is no automatic expiry.
 - Review and history mark copies for this Mac only. Local clipboard managers and destination apps can still retain or transmit the text.
+- If a batch upload fails, ouvi keeps that recording in memory. **Try again** resends it with the original settings, which must still match. The provider may have received the first attempt. Success, Dismiss, Cancel, or quitting releases the recording. Streaming keeps no replay copy, so record again if it fails.
 - Recordings stay in memory and are never written to disk.
 - A short-lived helper inside the app (`Contents/Helpers/ouvi`) does all networking and Keychain access, so the menu bar app itself never talks to the network.
 - Vocabulary hints are sent only to Speech if you turn on **Send vocabulary to provider** in Settings › Writing.

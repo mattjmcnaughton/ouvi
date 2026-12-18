@@ -10,6 +10,8 @@ protocol DictationRequest: AnyObject {
     nonisolated var sink: @Sendable (Data) -> Void { get }
     /// Ends the upload body. The outcome arrives through `result()`.
     func finish()
+    /// Only a complete batch can be submitted through result() again.
+    var canRetry: Bool { get }
     /// The upload's outcome, which the server may send before the body ends.
     func result() async throws -> String
     /// Closes the upload without ending its body; never waits for a reply.
@@ -58,7 +60,7 @@ public final class DictationController {
     }
 
     public func record(source: RecordingSource = .button) {
-        guard !presentation.stage.active else { return }
+        guard !presentation.stage.active, !presentation.canRetry else { return }
         let id = presentation.reserve()
         let request = makeRequest()
         self.request = request
@@ -82,7 +84,8 @@ public final class DictationController {
                 try capture.start()
                 guard presentation.admit(requestID: id, editorMode: admission.editorMode,
                                          modelID: admission.modelID,
-                                         provider: admission.provider) else {
+                                         provider: admission.provider,
+                                         endpointHost: request.settings?.speech.override.flatMap { URL(string: $0)?.host }) else {
                     capture.stop(); request.cancel(); return
                 }
                 mark = .now
@@ -92,6 +95,12 @@ public final class DictationController {
     }
 
     public func stop() { stop(capped: false) }
+
+    func retry() {
+        guard let request, let id = presentation.retry() else { return }
+        mark = .now
+        outcome = Task { await finished(request, id: id) }
+    }
 
     private func stop(capped: Bool) {
         guard presentation.stage == .recording, let id = presentation.requestID,
@@ -185,7 +194,10 @@ public final class DictationController {
             }
         } else { issue = .workerFailed; code = "generic_failure" }
         log.record(.dictationFailed, AppLogFields(code: code, stage: issue.rawValue))
-        // Showing an error discards local generations/editor before releasing resources.
+        if presentation.stage == .transcribing, request?.canRetry == true {
+            presentation.showUploadFailure(issue)
+            return
+        }
         presentation.show(issue: issue)
         request?.cancel(); request = nil
         capture?.stop(); capture = nil

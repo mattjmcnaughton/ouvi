@@ -10,6 +10,7 @@ private final class ControlledRequest: DictationRequest {
     var admission: CheckedContinuation<Admission, Error>?
     var result: CheckedContinuation<String, Error>?
     var finished = false
+    var canRetry = false
     var closed = false
     var onClose: (() -> Void)?
     nonisolated let sink: @Sendable (Data) -> Void = { _ in }
@@ -230,6 +231,61 @@ final class DictationTests: XCTestCase {
             refused.admission?.resume(throwing: failure)
             try await wait { model.stage != .awaitingAdmission }
             XCTAssertEqual(model.stage, .issue(issue))
+        }
+    }
+
+    @MainActor
+    func testFailedBatchCanRetryWithoutRecaptureOrDismiss() async throws {
+        for ending in ["success", "cancel", "dismiss", "stream"] {
+            let model = Presentation()
+            let request = ControlledRequest()
+            var captures = 0
+            let controller = DictationController(presentation: model, makeRequest: { request },
+                permission: { true }, makeCapture: { _, _ in captures += 1; return ControlledCapture() })
+            controller.record()
+            try await wait { request.admission != nil }
+            request.admission?.resume(returning: Self.vim)
+            try await wait { model.stage == .recording && request.result != nil }
+            controller.stop()
+            request.canRetry = ending != "stream"
+            for _ in 0..<2 {
+                let id = model.requestID
+                request.result?.resume(throwing: BackendFailure(code: "external_unreachable"))
+                request.result = nil
+                try await wait { model.stage == .issue(.externalUnreachable) }
+                XCTAssertNil(model.requestID)
+                if ending == "stream" {
+                    XCTAssertFalse(model.canRetry)
+                    XCTAssertTrue(request.closed)
+                    break
+                }
+                XCTAssertTrue(model.canRetry)
+                XCTAssertFalse(request.closed)
+                if ending == "dismiss" {
+                    controller.cancel()
+                    controller.retry()
+                    XCTAssertEqual(model.stage, .ready)
+                    break
+                }
+                controller.retry()
+                controller.retry()
+                XCTAssertEqual(model.stage, .transcribing)
+                XCTAssertNotEqual(model.requestID, id)
+                try await wait { request.result != nil }
+            }
+            if ending == "cancel" || ending == "success" {
+                if ending == "cancel" { controller.cancel() }
+                let delivered = expectation(description: "Result handled")
+                request.onClose = { delivered.fulfill() }
+                request.result?.resume(returning: "Recovered")
+                await fulfillment(of: [delivered], timeout: 2)
+                XCTAssertEqual(model.stage, ending == "cancel" ? .cancelled : .fallback)
+                XCTAssertEqual(model.transcript, ending == "cancel" ? nil : "Recovered")
+                XCTAssertEqual(model.editorMode, .vim)
+            }
+            XCTAssertFalse(model.canRetry)
+            XCTAssertTrue(request.closed)
+            XCTAssertEqual(captures, 1)
         }
     }
 

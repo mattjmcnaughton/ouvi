@@ -86,6 +86,8 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
                       }, stop: { [weak self] in
                           guard let self else { return }
                           if synthetic { presentation.release() } else { dictation.stop() }
+                      }, retry: { [weak self] in
+                          self?.dictation.retry()
                       }, cancel: { [weak self] in
                           guard let self else { return }
                           if synthetic { presentation.cancel() } else { dictation.cancel() }
@@ -115,7 +117,8 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
         stageObserver = presentation.$stage.receive(on: DispatchQueue.main)
             .sink { [weak self] stage in self?.reflect(stage) }
         pageObserver = preferences.$showingSettings.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] showing in
-            guard let self, !showing, case .issue(let issue) = presentation.stage, issue.settingsFix else { return }
+            guard let self, !showing, !presentation.canRetry,
+                  case .issue(let issue) = presentation.stage, issue.settingsFix else { return }
             presentation.reset()
         }
         // Explicit test/demo mode is never selected by a backend/capture failure.

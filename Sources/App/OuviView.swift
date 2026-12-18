@@ -28,6 +28,7 @@ public struct OuviView: View {
     private let clock: Date?
     private let record: () -> Void
     private let stop: () -> Void
+    private let retry: () -> Void
     private let cancel: () -> Void
     private let loginItem: LoginItem?
     private let revealLogs: ((String) -> Void)?
@@ -48,6 +49,7 @@ public struct OuviView: View {
                 preferences: Preferences, loginItem: LoginItem? = nil,
                 revealLogs: ((String) -> Void)? = nil, chooseFolder: @escaping () -> String? = { nil }, log: AppLog = .inert,
                 record: @escaping () -> Void = {}, stop: @escaping () -> Void = {},
+                retry: @escaping () -> Void = {},
                 cancel: (() -> Void)? = nil, copy: @escaping (String) -> Bool) {
         self.presentation = presentation
         self.animateActivity = animateActivity
@@ -59,6 +61,7 @@ public struct OuviView: View {
         self.log = log
         self.record = record
         self.stop = stop
+        self.retry = retry
         self.cancel = cancel ?? { presentation.cancel() }
         self.copy = copy
     }
@@ -138,13 +141,16 @@ public struct OuviView: View {
             Brand()
             Spacer()
             if let provider = presentation.provider ?? preferences.settings?.provider {
-                let destination = preferences.settings?.speech.override.flatMap { URL(string: $0)?.host } ?? providerName(provider)
+                let host = presentation.provider == nil
+                    ? preferences.settings?.speech.override.flatMap { URL(string: $0)?.host }
+                    : presentation.endpointHost
+                let destination = host ?? providerName(provider)
                 Label(destination, systemImage: "cloud").lineLimit(1).truncationMode(.middle)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
                     .help("Audio goes to \(destination) using \(presentation.modelID ?? preferences.settings?.model ?? "").")
             }
-            if preferences.settings != nil && !needsKey && presentation.stage == .ready {
+            if presentation.canRetry || (preferences.settings != nil && !needsKey && presentation.stage == .ready) {
                 Button(action: preferences.openSettings) {
                     Image(systemName: "gearshape").frame(width: 20, height: 20)
                 }
@@ -293,9 +299,16 @@ public struct OuviView: View {
     }
 
     @ViewBuilder private func recovery(_ issue: DemoIssue) -> some View {
-        message(issue.title, symbol: issue == .externalKey ? "key.fill" : "exclamationmark.triangle.fill", detail: issue.recovery)
+        let detail = issue == .configuration
+            ? "Restore the original settings to resend this recording, or dismiss it to discard the audio."
+            : "Try again to resend this recording. Dismiss to discard it from memory."
+        message(issue.title, symbol: issue == .externalKey ? "key.fill" : "exclamationmark.triangle.fill",
+                detail: presentation.canRetry ? detail : issue.recovery)
         HStack(spacing: 10) {
-            if issue.settingsFix || issue == .microphonePermission {
+            if presentation.canRetry {
+                action("Dismiss", action: cancel).keyboardShortcut(.cancelAction)
+                action("Try again", icon: "arrow.clockwise", primary: true, action: retry)
+            } else if issue.settingsFix || issue == .microphonePermission {
                 action("Back", action: presentation.reset).frame(width: 98)
                 if issue.settingsFix { settingsButton }
                 else {

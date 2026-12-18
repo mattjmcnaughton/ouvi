@@ -27,7 +27,10 @@ enum RequestProbe {
             request.finish()
             if CommandLine.arguments[2] == "stream-error" {
                 do { _ = try await outcome.value; fatalError("delivered partial result") }
-                catch let failure as BackendFailure where failure.code == "external_failed" { return }
+                catch let failure as BackendFailure where failure.code == "external_failed" {
+                    precondition(!request.canRetry)
+                    return
+                }
             }
             print(try await outcome.value)
         case "cancel":
@@ -50,7 +53,11 @@ enum RequestProbe {
             }
             request.finish()
             do { _ = try await outcome.value; fatalError("sent after settings changed") }
-            catch let error as BackendFailure where error == .configuration { return }
+            catch let error as BackendFailure where error == .configuration {
+                precondition(request.canRetry)
+                do { _ = try await request.result(); fatalError("retried with changed settings") }
+                catch let error as BackendFailure where error == .configuration { return }
+            }
         case "interrupt":
             request.finish()
             _ = await Task.detached { readLine() }.value // The provider has the upload but has not replied.
