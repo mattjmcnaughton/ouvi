@@ -202,6 +202,12 @@ public final class Preferences: ObservableObject {
 
     public var hasHelper: Bool { run != nil }
 
+    /// A provider is chosen and, unless it is Custom, its key is saved.
+    public var configured: Bool {
+        guard let settings else { return false }
+        return settings.provider == "custom" || apiKeys[settings.provider] != false
+    }
+
     public func openSettings() {
         showingSettings = true
         saved = false
@@ -263,46 +269,71 @@ public final class Preferences: ObservableObject {
     }
 
     private func changeKey(_ arguments: [String], cleanup: Bool, input: Data, event: AppEvent) {
-        guard let run, !changingKey else { return }
+        guard run != nil, !changingKey else { return }
+        changingKey = true
+        Task { await applyKey(arguments, cleanup: cleanup, input: input, event: event) }
+    }
+
+    /// Expects `changingKey` already set, and clears it.
+    @discardableResult
+    private func applyKey(_ arguments: [String], cleanup: Bool, input: Data, event: AppEvent) async -> Bool {
+        guard let run else { changingKey = false; return false }
         let snapshot = try? settings?.fingerprint()
         let flags = (cleanup ? ["--cleanup"] : []) + (snapshot == nil ? [] : ["--checked"])
-        changingKey = true
         keyFailure = nil
-        Task {
-            let exit = await run(arguments + flags, (snapshot ?? Data()) + input) { _ in }
-            changingKey = false
-            if exit.status == 0 {
-                log.record(event)
-            } else {
-                keyFailure = exit.error ?? "credential_write_failed"
-                log.record(.apiKeyChangeFailed, AppLogFields(code: keyFailure))
-            }
-            // Only the key status: the settings file did not change, and a new
-            // revision would discard unsaved edits, such as choosing External API.
-            await readSettings(keysOnly: true)
+        let exit = await run(arguments + flags, (snapshot ?? Data()) + input) { _ in }
+        changingKey = false
+        if exit.status == 0 {
+            log.record(event)
+        } else {
+            keyFailure = exit.error ?? "credential_write_failed"
+            log.record(.apiKeyChangeFailed, AppLogFields(code: keyFailure))
         }
+        // Only the key status: the settings file did not change, and a new
+        // revision would discard unsaved edits, such as choosing External API.
+        await readSettings(keysOnly: true)
+        return exit.status == 0
     }
 
     public func save(_ values: StoredSettings, replace: Bool = false) {
-        guard let run, !saving else { return }
-        let encoder = JSONEncoder()
-        encoder.keyEncodingStrategy = .convertToSnakeCase
-        guard let input = try? encoder.encode(values) else { return }
+        guard run != nil, !saving else { return }
         saving = true
+        Task { await write(values, replace: replace) }
+    }
+
+    /// Expects `saving` already set, and clears it.
+    @discardableResult
+    private func write(_ values: StoredSettings, replace: Bool) async -> Bool {
         saved = false
         saveFailure = nil
-        Task {
-            let exit = await run(["settings", "set"] + (replace ? ["--replace"] : []), input) { _ in }
-            if exit.status == 0 {
-                await readSettings()
-                saved = true
-                log.record(.settingsSaved)
-            } else {
-                saveFailure = exit.error ?? "config_write_failed"
-                log.record(.settingsSaveFailed, AppLogFields(code: saveFailure))
-            }
-            saving = false
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        guard let run, let input = try? encoder.encode(values) else { saving = false; return false }
+        let exit = await run(["settings", "set"] + (replace ? ["--replace"] : []), input) { _ in }
+        if exit.status == 0 {
+            await readSettings()
+            saved = true
+            log.record(.settingsSaved)
+        } else {
+            saveFailure = exit.error ?? "config_write_failed"
+            log.record(.settingsSaveFailed, AppLogFields(code: saveFailure))
         }
+        saving = false
+        return exit.status == 0
+    }
+
+    /// First-run setup's one save: the settings, then `key` for their provider.
+    /// In that order, because the helper binds a key to the saved address.
+    /// False when either failed; `saveFailure` or `keyFailure` says which.
+    public func setUp(_ values: StoredSettings, key: String?, replace: Bool = false) async -> Bool {
+        guard run != nil, !saving, !changingKey else { return false }
+        saving = true
+        keyFailure = nil
+        guard await write(values, replace: replace) else { return false }
+        guard let key else { return true }
+        changingKey = true
+        return await applyKey(["key", "set", values.provider], cleanup: false,
+                              input: Data((key + "\n").utf8), event: .apiKeySaved)
     }
 
     /// What a failure code means for the user. Codes come from the CLI.

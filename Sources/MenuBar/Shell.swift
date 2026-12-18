@@ -5,7 +5,7 @@ import SwiftUI
 import ServiceManagement
 
 @MainActor
-final class ShellDelegate: NSObject, NSApplicationDelegate {
+final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var statusItem: NSStatusItem!
     private let popover = NSPopover()
     private let presentation = Presentation()
@@ -33,6 +33,20 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
         permission: { await MicrophoneCapture.requestPermission() },
         makeCapture: { MicrophoneCapture(sink: $0, event: $1) },
         cue: { [unowned self] in play($0) }, log: appLog)
+    /// First-run setup. The synthetic demo never opens the microphone.
+    private lazy var setup: Setup = synthetic ? .inert : Setup(
+        status: {
+            switch AVCaptureDevice.authorizationStatus(for: .audio) {
+            case .authorized: return .allowed
+            case .notDetermined: return .undecided
+            default: return .denied
+            }
+        },
+        request: { [unowned self] in await askForMicrophone() },
+        makeCapture: { MicrophoneCapture(sink: $0, event: $1) })
+    private var keysObserver: AnyCancellable?
+    /// The first settings read decides whether setup opens by itself.
+    private var settingsRead = false
     /// The synthetic demo never reads credentials or settings.
     private lazy var preferences = Preferences(run: synthetic || !FileManager.default.isExecutableFile(atPath: helper.path)
         ? nil : Preferences.helper(helper), log: appLog)
@@ -85,12 +99,15 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
         statusItem.button?.target = self
         statusItem.button?.action = #selector(togglePopover)
         popover.behavior = .transient
+        popover.delegate = self
+        NSApp.mainMenu = Self.mainMenu()
         var revealLogs: ((String) -> Void)?
         if !synthetic { revealLogs = { path in Self.revealInFinder(path) } }
         let login: LoginItem = synthetic ? LoginItem.inert : loginItem
         let surface = NSHostingController(rootView:
             OuviView(presentation: presentation,
                       preferences: preferences,
+                      setup: setup,
                       loginItem: login,
                       revealLogs: revealLogs,
                       chooseFolder: { [weak self] in self?.chooseTranscriptFolder() },
@@ -219,6 +236,7 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
         pulseStatusItem(stage == .transcribing || stage == .cleaning)
         statusState = state
         labelStatusItem()
+        if stage == .fallback { setup.dictated() }
         // The macOS microphone prompt closes the transient popover. Only for the
         // request that showed it, bring back what the user's answer led to: Stop
         // after Allow, or the way to System Settings after Don't Allow. A popover
@@ -300,6 +318,47 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
         NSSound(named: cue == .start ? "Tink" : "Pop")?.play()
     }
 
+    /// Setup's microphone prompt. The transient popover would close under the
+    /// macOS alert, so it is held open for the answer and given the keys back.
+    private func askForMicrophone() async -> Bool {
+        popover.behavior = .applicationDefined
+        let allowed = await MicrophoneCapture.requestPermission()
+        // macOS hands activation back to the app that was in front before its
+        // alert, a moment after the answer. Take the keys back once it has, and
+        // go transient only then: a transient popover in an inactive app closes.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self else { return }
+            if popover.isShown {
+                NSApp.activate(ignoringOtherApps: true)
+                surface.view.window?.makeKey()
+            } else if !panelShown, setup.step != nil {
+                showPopoverForKeyboard()
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.popover.behavior = .transient }
+        }
+        return allowed
+    }
+
+    func popoverWillShow(_ notification: Notification) { setup.appeared() }
+    func popoverDidClose(_ notification: Notification) { setup.disappeared() }
+
+    /// An accessory app shows no menu bar, but its text fields still find
+    /// Paste, Copy, Cut, Select All and Undo through the main menu's key
+    /// equivalents. Without it ⌘V cannot paste an API key.
+    private static func mainMenu() -> NSMenu {
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
+        return menu
+    }
+
     private static func copy(_ text: String) -> Bool {
         LocalClipboard().write(text)
     }
@@ -370,7 +429,10 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
                 guard let self else { return }
                 applyShortcuts(preferences.settings)
                 labelStatusItem()
+                checkSetup()
             }
+        keysObserver = preferences.$apiKeys.dropFirst().receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.checkSetup() }
         listeningObserver = presentation.$recordingStarted.compactMap { $0 }.receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.showDuePanel() }
         copyObserver = presentation.$copied.receive(on: DispatchQueue.main).sink { [weak self] copied in
@@ -452,10 +514,30 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Setup follows the settings and keys. A Mac with no settings file at all
+    /// is a first launch: the popover opens by itself, once, so there is
+    /// something to see besides a new menu-bar icon.
+    private func checkSetup() {
+        let first = !settingsRead
+        settingsRead = true
+        setup.check(configured: preferences.configured)
+        guard first, setup.step == .provider, !preferences.settingsExist else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            guard let self, !popover.isShown, !panelShown, presentation.stage == .ready else { return }
+            showPopoverForKeyboard()
+        }
+    }
+
     /// The Record button's path, shown in the panel instead of the popover.
     /// Into the app: the text field focused now is the only place the text
     /// may go, and only if it still has focus when the text arrives.
     private func startFromShortcut(intoApp: Bool = false) {
+        // Before a provider is set up or the microphone answered, the shortcut
+        // opens setup where it can be finished, not an error.
+        if setup.step == .provider || (setup.step == .microphone && setup.microphone != .allowed) {
+            showPopoverForKeyboard()
+            return
+        }
         let front = NSWorkspace.shared.frontmostApplication
         previousApp = front?.processIdentifier == NSRunningApplication.current.processIdentifier ? nil : front
         // The panel covers the microphone prompt's case; never reopen the popover.
@@ -547,6 +629,7 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
 
     private func showPanel() {
         hideGeneration += 1
+        setup.disappeared() // The meter's microphone closes before a recording opens it.
         if popover.isShown { popover.close() }
         guard !panelShown, let content = panelContent else {
             surface.rootView = surface.rootView.inPanel(panelHints ?? registered)

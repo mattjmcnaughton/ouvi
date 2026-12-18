@@ -72,6 +72,49 @@ final class PreferencesTests: XCTestCase {
         await settle { helper.calls.contains(["settings", "set", "--replace"]) }
     }
 
+    func testSetupSavesTheSettingsThenTheKeyAndStopsIfTheyFail() async {
+        let helper = ScriptedHelper()
+        let preferences = Preferences(run: helper.run)
+        XCTAssertFalse(preferences.configured)
+        let done = await preferences.setUp(StoredSettings(modelId: nil, provider: "openrouter"), key: "sk-synthetic")
+        XCTAssertTrue(done)
+        // The helper binds a key to the saved provider and address, so the file comes first.
+        XCTAssertEqual(helper.commands, ["settings set", "settings show", "key set", "settings show"])
+        XCTAssertEqual(Array(helper.calls[2].prefix(3)), ["key", "set", "openrouter"])
+        XCTAssertEqual(helper.inputs.last, "sk-synthetic\n")
+        XCTAssertFalse(helper.calls.contains { $0.contains("sk-synthetic") }, "the key is never an argument")
+        XCTAssertFalse(preferences.saving || preferences.changingKey)
+
+        let keyless = await preferences.setUp(StoredSettings(modelId: nil, provider: "custom"), key: nil)
+        XCTAssertTrue(keyless)
+        XCTAssertEqual(helper.commands.filter { $0 == "key set" }.count, 1)
+
+        helper.set = HelperExit(status: 2, error: "config_invalid: model")
+        let refused = await preferences.setUp(StoredSettings(modelId: nil), key: "sk-synthetic")
+        XCTAssertFalse(refused)
+        XCTAssertEqual(preferences.saveFailure, "config_invalid: model")
+        XCTAssertEqual(helper.commands.filter { $0 == "key set" }.count, 1, "no key is saved for settings that were refused")
+        XCTAssertFalse(preferences.saving || preferences.changingKey)
+
+        helper.set = HelperExit(status: 0, error: nil)
+        helper.key = HelperExit(status: 1, error: "api_key_invalid")
+        let badKey = await preferences.setUp(StoredSettings(modelId: nil), key: "not a key")
+        XCTAssertFalse(badKey)
+        XCTAssertEqual(preferences.keyFailure, "api_key_invalid")
+    }
+
+    func testConfiguredNeedsASavedKeyExceptForCustom() async {
+        let helper = ScriptedHelper()
+        let preferences = Preferences(run: helper.run)
+        for (provider, key, expected) in [("openai", false, false), ("openai", true, true), ("custom", false, true)] {
+            helper.shown = #"{"path":"/x/config.json","exists":true,"settings":{"editor_mode":"standard","network_isolation":"required","vocabulary":[],"transcription_mode":"external","provider":"\#(provider)"},"api_keys":{"\#(provider)":\#(key)}}"#
+            let revision = preferences.settingsRevision
+            preferences.loadSettings()
+            await settle { preferences.settingsRevision > revision }
+            XCTAssertEqual(preferences.configured, expected, "\(provider), key saved: \(key)")
+        }
+    }
+
     func testSettingsShowDecodesShortcutsAndDefaultsThemWhenAbsent() async {
         let helper = ScriptedHelper()
         helper.shown = #"{"path":"/x/config.json","exists":true,"settings":{"editor_mode":"standard","network_isolation":"required","vocabulary":[],"record_shortcut":"cmd+shift+space","cancel_shortcut":"cmd+shift+escape"}}"#

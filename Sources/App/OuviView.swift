@@ -27,6 +27,7 @@ public struct OuviView: View {
     static let width: CGFloat = 380
     @ObservedObject private var preferences: Preferences
     @ObservedObject private var presentation: Presentation
+    @ObservedObject private var setup: Setup
     private let copy: (String) -> Bool
     private let animateActivity: Bool
     private let clock: Date?
@@ -50,7 +51,7 @@ public struct OuviView: View {
     @Environment(\.openURL) private var openURL
     private var reduceMotion: Bool { systemReduceMotion || !animateActivity }
     public init(presentation: Presentation, animateActivity: Bool = true, clock: Date? = nil,
-                preferences: Preferences, loginItem: LoginItem? = nil,
+                preferences: Preferences, setup: Setup? = nil, loginItem: LoginItem? = nil,
                 revealLogs: ((String) -> Void)? = nil, chooseFolder: @escaping () -> String? = { nil }, log: AppLog = .inert,
                 record: @escaping () -> Void = {}, stop: @escaping () -> Void = {},
                 retry: @escaping () -> Void = {},
@@ -59,6 +60,7 @@ public struct OuviView: View {
         self.animateActivity = animateActivity
         self.clock = clock
         self.preferences = preferences
+        self.setup = setup ?? .inert
         self.loginItem = loginItem
         self.revealLogs = revealLogs
         self.chooseFolder = chooseFolder
@@ -101,7 +103,7 @@ public struct OuviView: View {
     private var page: String {
         if preferences.showingSettings && idle { return "settings" }
         switch presentation.stage {
-        case .ready: return "ready"
+        case .ready: return setup.step.map { "setup \($0) \(setup.microphone)" } ?? "ready"
         // One page from the press of Record to the transcript: the trace stays
         // put while the line above it and the buttons below follow the stage.
         case .awaitingAdmission, .recording, .transcribing, .cleaning: return "capture"
@@ -140,7 +142,10 @@ public struct OuviView: View {
 
     @ViewBuilder private var stagePage: some View {
         switch presentation.stage {
-        case .ready: ready
+        case .ready:
+            if setup.step != nil {
+                SetupView(setup: setup, preferences: preferences, record: record)
+            } else { ready }
         case .awaitingAdmission, .recording, .transcribing, .cleaning: capture
         case .fallback: review
         case .cancelled:
@@ -157,7 +162,9 @@ public struct OuviView: View {
         HStack(spacing: 10) {
             Brand()
             Spacer()
-            if let provider = presentation.provider ?? preferences.settings?.provider {
+            if let step = setup.step, presentation.stage == .ready {
+                SetupProgress(step: step)
+            } else if let provider = presentation.provider ?? preferences.settings?.provider {
                 let host = presentation.provider == nil
                     ? preferences.settings?.speech.override.flatMap { URL(string: $0)?.host }
                     : presentation.endpointHost
@@ -167,7 +174,7 @@ public struct OuviView: View {
                     .foregroundStyle(.secondary)
                     .help("Audio goes to \(destination) using \(presentation.modelID ?? preferences.settings?.model ?? "").")
             }
-            if presentation.canRetry || (preferences.settings != nil && !needsKey && presentation.stage == .ready) {
+            if presentation.canRetry || (preferences.settings != nil && !needsKey && presentation.stage == .ready && setup.step == nil) {
                 Button(action: preferences.openSettings) {
                     Image(systemName: "gearshape").frame(width: 20, height: 20)
                 }
