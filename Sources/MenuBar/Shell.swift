@@ -31,7 +31,8 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
             })
         },
         permission: { await MicrophoneCapture.requestPermission() },
-        makeCapture: { MicrophoneCapture(sink: $0, event: $1) }, log: appLog)
+        makeCapture: { MicrophoneCapture(sink: $0, event: $1) },
+        cue: { [unowned self] in play($0) }, log: appLog)
     /// The synthetic demo never reads credentials or settings.
     private lazy var preferences = Preferences(run: synthetic || !FileManager.default.isExecutableFile(atPath: helper.path)
         ? nil : Preferences.helper(helper), log: appLog)
@@ -276,6 +277,13 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
         defer { popover.behavior = .transient; surface.view.window?.makeKey() }
         guard picker.runModal() == .OK, let parent = picker.url else { return nil }
         return parent.appendingPathComponent("ouvi-transcripts").path
+    }
+
+    /// A short system sound as the microphone opens and as Stop ends the
+    /// recording, unless Settings turns them off.
+    private func play(_ cue: DictationController.Cue) {
+        guard preferences.settings?.playSounds != false else { return }
+        NSSound(named: cue == .start ? "Tink" : "Pop")?.play()
     }
 
     private static func copy(_ text: String) -> Bool {

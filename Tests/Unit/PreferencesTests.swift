@@ -48,7 +48,9 @@ final class PreferencesTests: XCTestCase {
                                                      "copy_shortcut", "dismiss_shortcut", "transcription_mode",
                                                      "provider", "base_url", "external_model", "send_vocabulary",
                                                      "use_streaming", "postprocess", "cleanup_provider", "cleanup_base_url",
-                                                     "cleanup_model", "save_transcripts", "transcripts_dir", "paste_shortcut"])
+                                                     "cleanup_model", "save_transcripts", "transcripts_dir", "paste_shortcut",
+                                                     "play_sounds"])
+        XCTAssertEqual(object?["play_sounds"] as? Bool, true, "sounds are on unless turned off")
         XCTAssertEqual(object?["postprocess"] as? Bool, false)
         XCTAssertEqual(object?["save_transcripts"] as? Bool, false)
         XCTAssertTrue(object?["paste_shortcut"] is NSNull, "dictating into apps stays off unless enabled")

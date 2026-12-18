@@ -67,6 +67,7 @@ struct SettingsView: View {
         /// Dictate into apps: off by default, and then ouvi never pastes or types.
         var pasteEnabled = false
         var pasteShortcut = Shortcut.defaultPaste
+        var playSounds: Bool
         /// Other… chosen in the model menu, before a name is typed.
         var otherModel = false
 
@@ -93,6 +94,7 @@ struct SettingsView: View {
             cleanupModel = stored?.cleanupModel ?? ""
             pasteEnabled = stored?.pasteShortcut != nil
             pasteShortcut = stored?.pasteShortcut ?? Shortcut.defaultPaste
+            playSounds = stored?.playSounds ?? true
         }
 
         var stored: StoredSettings {
@@ -116,6 +118,7 @@ struct SettingsView: View {
             result.cleanupBaseUrl = address.isEmpty ? nil : address
             result.cleanupModel = chat.isEmpty ? nil : chat
             result.pasteShortcut = pasteEnabled ? pasteShortcut : nil
+            result.playSounds = playSounds
             return result
         }
 
@@ -213,6 +216,8 @@ struct SettingsView: View {
                     case .shortcuts: shortcuts
                     case .general:
                         if let loginItem { login(loginItem) }
+                        Toggle(isOn: $draft.playSounds) { HStack { Text("Play sounds when recording starts and stops"); Spacer() } }
+                            .toggleStyle(.switch)
                         Divider()
                         transcriptSettings
                         if let path = preferences.settingsPath {

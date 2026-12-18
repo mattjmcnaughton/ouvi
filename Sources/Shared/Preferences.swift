@@ -46,6 +46,8 @@ public struct StoredSettings: Equatable, Sendable, Codable {
     /// The global shortcut that dictates straight into the focused app; nil
     /// (the default) turns that off, and ouvi then never pastes or types.
     public var pasteShortcut: String?
+    /// A short sound when recording starts and when it stops.
+    var playSounds = true
 
     public var external: Bool { transcriptionMode == "external" }
 
@@ -67,6 +69,7 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         case modelId, editorMode, networkIsolation, vocabulary, recordShortcut, cancelShortcut
         case copyShortcut, dismissShortcut, transcriptionMode, provider, baseUrl, externalModel, sendVocabulary
         case useStreaming, saveTranscripts, transcriptsDir, postprocess, cleanupProvider, cleanupBaseUrl, cleanupModel, pasteShortcut
+        case playSounds
     }
 
     /// Shortcuts and transcription default when absent, as from a helper built before them.
@@ -93,6 +96,7 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         cleanupBaseUrl = try values.decodeIfPresent(String.self, forKey: .cleanupBaseUrl)
         cleanupModel = try values.decodeIfPresent(String.self, forKey: .cleanupModel)
         pasteShortcut = try values.decodeIfPresent(String.self, forKey: .pasteShortcut)
+        playSounds = try values.decodeIfPresent(Bool.self, forKey: .playSounds) ?? true
     }
 
     /// A missing `model_id` keeps the file's; a null `base_url` or
@@ -120,6 +124,7 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         try values.encode(cleanupBaseUrl, forKey: .cleanupBaseUrl)
         try values.encode(cleanupModel, forKey: .cleanupModel)
         try values.encode(pasteShortcut, forKey: .pasteShortcut)
+        try values.encode(playSounds, forKey: .playSounds)
     }
 
     /// Every configured shortcut: the four always present, then the paste one when on.
