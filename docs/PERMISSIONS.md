@@ -136,6 +136,7 @@ from Terminal:
 
 ```sh
 ouvi key remove openai          # or openrouter, custom; add --cleanup for the Cleanup key
+ouvi key none custom            # the saved Custom address takes no key
 ouvi uninstall --yes            # removes every key ouvi saved, plus settings and logs
 ```
 
@@ -143,7 +144,9 @@ Neither revokes the key at your provider. Do that on the provider's website.
 
 **What breaks without it.** ouvi can't send your key, so providers that need
 one (OpenAI, OpenRouter) refuse the request and ouvi shows **Check your API
-key**. A Custom server that needs no key works with no key saved.
+key**. A Custom server that needs no key works with no key saved. Once any
+Custom address has a key, choose **No key** for each keyless one in
+**Settings**; ouvi records that choice in the Keychain for that one address.
 
 ## Open at login
 

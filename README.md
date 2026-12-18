@@ -42,7 +42,9 @@ The first time ouvi opens, its popover walks you through three short steps:
 2. **Microphone.** Click **Allow Microphone** and answer the macOS prompt. A live meter then shows what ouvi hears. This check is never recorded or sent anywhere.
 3. **Try it.** Hold ⌃⌥Space in any app, say a sentence, and let go. Setup ends with your first transcript, or when you click **Skip**.
 
-If setup isn't finished, the Record shortcut opens it where you left off. To change the model, endpoint, or anything else later, click the gear: under **Speech**, leave Endpoint blank for the preset or enter an API base URL like `https://us.api.openai.com/v1`, click **Save**, then **Add…** to save a key. Changing the provider or address requires a key for that destination.
+If setup isn't finished, the Record shortcut opens it where you left off. To change the model, endpoint, or anything else later, click the gear: under **Speech**, leave Endpoint blank for the preset or enter an API base URL like `https://us.api.openai.com/v1`, click **Save**, then **Add…** to save a key. Each key belongs to one provider and address, and changing either needs a key for the new one.
+
+A Custom server that takes no key, such as Speaches on `http://localhost:8000/v1`, works without one until any Custom address has a key. After that, click **No key** for each keyless address, so a keyed Custom server and a keyless local one can sit side by side. ouvi refuses a Custom address that has neither a key nor **No key** rather than send it without one. Switching provider and back restores the endpoint and model you typed, until you save.
 
 | Provider | Models | Streaming |
 | --- | --- | --- |
@@ -113,6 +115,7 @@ ouvi postprocess < draft.txt      # send text only, requires Cleanup enabled
 ouvi settings show                # print settings as JSON
 ouvi key set openai < key.txt     # store a key from stdin
 ouvi key set openrouter --cleanup < key.txt  # target the saved Cleanup address
+ouvi key none custom              # the saved Custom address takes no key
 ouvi transcripts list              # saved transcripts, newest first, numbered
 ouvi transcripts edit 2            # open number 2 in $VISUAL, $EDITOR or vi
 ouvi transcripts show 2            # print number 2
