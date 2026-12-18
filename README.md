@@ -106,12 +106,13 @@ just install
 
 To update, run `git pull && just build && just install`. The replaced app is kept as `.build/ouvi.previous.app` until the next install. `just open` opens the app, `just logs` opens its log folder, and `just icon` rebuilds `Resources/AppIcon.icns` after you edit `AppIcon.svg`. `just uninstall` lists what it will delete and asks once, then turns off **Open at login**, quits ouvi, deletes the app, its builds, settings, logs, and saved keys, and resets microphone access.
 
-`just build` runs `bash bundle.sh`, which works without just. To run the loopback end-to-end test (it needs an unlocked Keychain):
+`just build` runs `bash bundle.sh`, which works without just. To run the XCTest unit tests and the loopback end-to-end test (the second needs an unlocked Keychain):
 
 ```sh
+bash Tests/unit.sh
 python3 Tests/smoke.py
 ```
 
-CI runs both on macOS 15 and macOS 26. Read [AGENTS.md](AGENTS.md) and [the constitution](docs/CONSTITUTION.md) before contributing.
+CI builds the app and runs both tests on macOS 15 and macOS 26. Read [AGENTS.md](AGENTS.md) and [the constitution](docs/CONSTITUTION.md) before contributing.
 
 ouvi started as the "Lite" build of [Hagig](https://github.com/mattjmcnaughton/hagig). It's MIT licensed; see [LICENSE](LICENSE).

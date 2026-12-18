@@ -1,0 +1,241 @@
+import XCTest
+
+/// A scripted paired helper: records every command and answers from a table.
+private final class ScriptedHelper: @unchecked Sendable {
+    private let lock = NSLock()
+    private(set) var calls: [[String]] = []
+    private(set) var inputs: [String] = []
+    var shown = #"{"path":"/x/config.json","exists":false,"settings":null}"#
+    var set = HelperExit(status: 0, error: nil)
+    var key = HelperExit(status: 0, error: nil)
+
+    var commands: [String] { lock.lock(); defer { lock.unlock() }; return calls.map { $0.prefix(2).joined(separator: " ") } }
+
+    var run: HelperRun {
+        { [self] arguments, input, line in
+            lock.withLock {
+                calls.append(arguments)
+                if let input { inputs.append(String(decoding: input, as: UTF8.self)) }
+            }
+            switch Array(arguments.prefix(2)) {
+            case ["settings", "show"]: line(shown); return HelperExit(status: 0, error: nil)
+            case ["settings", "set"]: return set
+            case ["key", "set"], ["key", "remove"]: return key
+            default: return HelperExit(status: 2, error: "unexpected")
+            }
+        }
+    }
+}
+
+@MainActor
+final class PreferencesTests: XCTestCase {
+    private func settle(_ condition: @escaping () -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
+        for _ in 0..<400 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(condition(), file: file, line: line)
+    }
+
+    func testSaveSendsEverySettingOnStdinAndReportsFailures() async {
+        let helper = ScriptedHelper()
+        let preferences = Preferences(run: helper.run)
+        preferences.openSettings()
+        await settle { preferences.settingsRevision > 0 }
+        preferences.save(StoredSettings(modelId: nil, editorMode: "vim", vocabulary: ["Ouvi", "日本語"]))
+        await settle { preferences.saved }
+        let object = try? JSONSerialization.jsonObject(with: Data(helper.inputs[0].utf8)) as? [String: Any]
+        // No model_id: the helper keeps the file's and rejects local configurations.
+        XCTAssertEqual(object.map { Set($0.keys) }, ["editor_mode", "network_isolation", "vocabulary",
+                                                     "record_shortcut", "cancel_shortcut",
+                                                     "copy_shortcut", "dismiss_shortcut", "transcription_mode",
+                                                     "provider", "base_url", "external_model", "send_vocabulary",
+                                                     "use_streaming"])
+        XCTAssertEqual(object?["transcription_mode"] as? String, "external")
+        XCTAssertEqual(object?["send_vocabulary"] as? Bool, false, "vocabulary stays local unless enabled")
+        XCTAssertEqual(object?["record_shortcut"] as? String, "ctrl+option+space")
+        XCTAssertEqual(object?["copy_shortcut"] as? String, "cmd+shift+c")
+        XCTAssertEqual(object?["dismiss_shortcut"] as? String, "cmd+shift+d")
+        XCTAssertEqual(object?["editor_mode"] as? String, "vim")
+        XCTAssertEqual(object?["vocabulary"] as? [String], ["Ouvi", "日本語"])
+        XCTAssertFalse(helper.calls.contains { $0.contains("Ouvi") }, "vocabulary never in arguments")
+        helper.set = HelperExit(status: 1, error: "config_unloadable: fix or replace /x/config.json")
+        preferences.save(StoredSettings(modelId: nil))
+        await settle { preferences.saveFailure != nil }
+        XCTAssertFalse(preferences.saved)
+        XCTAssertEqual(Preferences.explain(preferences.saveFailure!),
+                       "The settings file could not be read. Open Settings to replace it.")
+        preferences.save(StoredSettings(modelId: nil), replace: true)
+        await settle { helper.calls.contains(["settings", "set", "--replace"]) }
+    }
+
+    func testSettingsShowDecodesShortcutsAndDefaultsThemWhenAbsent() async {
+        let helper = ScriptedHelper()
+        helper.shown = #"{"path":"/x/config.json","exists":true,"settings":{"editor_mode":"standard","network_isolation":"required","vocabulary":[],"record_shortcut":"cmd+shift+space","cancel_shortcut":"cmd+shift+escape"}}"#
+        let preferences = Preferences(run: helper.run)
+        preferences.loadSettings()
+        await settle { preferences.settings != nil }
+        XCTAssertEqual(preferences.settings?.recordShortcut, "cmd+shift+space")
+        XCTAssertEqual(preferences.settings?.cancelShortcut, "cmd+shift+escape")
+        // Only the offline settings read ran.
+        XCTAssertEqual(helper.commands, ["settings show"])
+        helper.shown = #"{"path":"/x/config.json","exists":true,"settings":{"editor_mode":"standard","network_isolation":"required","vocabulary":[]}}"#
+        let revision = preferences.settingsRevision
+        preferences.loadSettings()
+        await settle { preferences.settingsRevision > revision }
+        XCTAssertEqual(preferences.settings?.recordShortcut, Shortcut.defaultRecord)
+        XCTAssertEqual(preferences.settings?.cancelShortcut, Shortcut.defaultCancel)
+        XCTAssertEqual(preferences.settings?.copyShortcut, Shortcut.defaultCopy)
+        XCTAssertEqual(preferences.settings?.dismissShortcut, Shortcut.defaultDismiss)
+    }
+
+    func testSettingsShowDecodesReviewShortcutsAndTheLogsFolder() async {
+        let helper = ScriptedHelper()
+        XCTAssertNil(Preferences(run: helper.run).logsDir)
+        helper.shown = #"{"path":"/x/config.json","exists":true,"settings":{"editor_mode":"standard","network_isolation":"required","vocabulary":[],"record_shortcut":"ctrl+option+space","cancel_shortcut":"ctrl+option+escape","copy_shortcut":"option+return","dismiss_shortcut":"ctrl+f5"},"logs_dir":"/x/state/ouvi/logs"}"#
+        let preferences = Preferences(run: helper.run)
+        preferences.loadSettings()
+        await settle { preferences.settings != nil }
+        XCTAssertEqual(preferences.settings?.copyShortcut, "option+return")
+        XCTAssertEqual(preferences.settings?.dismissShortcut, "ctrl+f5")
+        XCTAssertEqual(preferences.logsDir, "/x/state/ouvi/logs")
+        // A settings file that does not load still reports where logs go.
+        helper.shown = #"{"path":"/x/config.json","exists":true,"settings":null,"logs_dir":"/y/logs"}"#
+        let revision = preferences.settingsRevision
+        preferences.loadSettings()
+        await settle { preferences.settingsRevision > revision }
+        XCTAssertNil(preferences.settings)
+        XCTAssertEqual(preferences.logsDir, "/y/logs")
+    }
+
+    func testSettingsWriteAllFourShortcutsAsFlatKeys() async throws {
+        let helper = ScriptedHelper()
+        let preferences = Preferences(run: helper.run)
+        preferences.save(StoredSettings(modelId: nil, copyShortcut: "option+return", dismissShortcut: "ctrl+f5"))
+        await settle { !helper.inputs.isEmpty }
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(helper.inputs[0].utf8)) as? [String: Any])
+        XCTAssertEqual(sent["copy_shortcut"] as? String, "option+return")
+        XCTAssertEqual(sent["dismiss_shortcut"] as? String, "ctrl+f5")
+        XCTAssertEqual(sent["record_shortcut"] as? String, Shortcut.defaultRecord)
+    }
+
+    func testExternalSettingsRoundTripAndClearTheCustomAddress() async throws {
+        let helper = ScriptedHelper()
+        helper.shown = #"{"path":"/x/config.json","exists":true,"settings":{"editor_mode":"standard","network_isolation":"required","vocabulary":["Ouvi"],"transcription_mode":"external","provider":"custom","base_url":"http://127.0.0.1:8000/v1","external_model":"whisper-1","send_vocabulary":true},"api_keys":{"openai":false,"openrouter":true,"custom":false},"presets":{"openai":{"base_url":"https://api.openai.com/v1","model":"gpt-transcribe"},"openrouter":{"base_url":"https://openrouter.ai/api/v1","model":"openai/whisper-large-v3-turbo","models":[{"id":"openai/whisper-large-v3-turbo","name":"Whisper large-v3 turbo","vocabulary":"some_providers"},{"id":"microsoft/mai-transcribe-2.5","name":"MAI-Transcribe 2.5","vocabulary":"ignored"}]}}}"#
+        let preferences = Preferences(run: helper.run)
+        preferences.loadSettings()
+        await settle { preferences.settings != nil }
+        let loaded = try XCTUnwrap(preferences.settings)
+        XCTAssertNil(loaded.modelId)
+        XCTAssertTrue(loaded.external)
+        XCTAssertEqual(loaded.baseUrl, "http://127.0.0.1:8000/v1")
+        XCTAssertEqual(loaded.externalModel, "whisper-1")
+        XCTAssertTrue(loaded.sendVocabulary)
+        XCTAssertEqual(preferences.apiKeys, ["openai": false, "openrouter": true, "custom": false])
+        XCTAssertEqual(preferences.presets["openrouter"]?.model, "openai/whisper-large-v3-turbo")
+        XCTAssertEqual(preferences.presets["openrouter"]?.models.last,
+                       PresetModel(id: "microsoft/mai-transcribe-2.5", name: "MAI-Transcribe 2.5", vocabulary: "ignored"))
+        XCTAssertEqual(preferences.presets["openai"]?.models, [], "a helper without suggestions still loads")
+        // Moving to a preset sends explicit nulls, so the file's custom address is
+        // cleared (a preset refuses one), and no model_id at all.
+        var preset = loaded
+        preset.provider = "openrouter"
+        preset.baseUrl = nil
+        preset.externalModel = nil
+        preferences.save(preset)
+        await settle { !helper.inputs.isEmpty }
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(helper.inputs[0].utf8)) as? [String: Any])
+        XCTAssertTrue(sent["base_url"] is NSNull)
+        XCTAssertTrue(sent["external_model"] is NSNull)
+        XCTAssertNil(sent["model_id"])
+        XCTAssertEqual(sent["transcription_mode"] as? String, "external")
+        XCTAssertEqual(sent["send_vocabulary"] as? Bool, true)
+    }
+
+    func testModelMenuKeepsATypedModelAndSavesTheDefaultAsNoModel() {
+        let preset = ProviderPreset(baseUrl: "https://openrouter.ai/api/v1", model: "openai/whisper-large-v3-turbo",
+                                    models: [PresetModel(id: "openai/whisper-large-v3-turbo", name: "Whisper large-v3 turbo",
+                                                         vocabulary: "some_providers"),
+                                             PresetModel(id: "microsoft/mai-transcribe-2.5", name: "MAI-Transcribe 2.5",
+                                                         vocabulary: "ignored")])
+        func draft(_ model: String?) -> SettingsView.Draft {
+            SettingsView.Draft(StoredSettings(modelId: nil, transcriptionMode: "external", provider: "openrouter",
+                                              externalModel: model))
+        }
+        // A model from an existing file that is not suggested stays as typed.
+        var typed = draft("acme/whisper-x")
+        XCTAssertEqual(typed.modelChoice(preset), SettingsView.Draft.other)
+        XCTAssertNil(typed.suggestion(preset))
+        XCTAssertEqual(typed.stored.externalModel, "acme/whisper-x")
+        // No model is the default; a suggestion by name is that suggestion.
+        XCTAssertEqual(draft(nil).suggestion(preset)?.vocabulary, "some_providers")
+        XCTAssertEqual(draft("microsoft/mai-transcribe-2.5").suggestion(preset)?.vocabulary, "ignored")
+        // Choosing the default writes no model, so the file follows the preset.
+        typed.choose(model: "openai/whisper-large-v3-turbo", preset: preset)
+        XCTAssertNil(typed.stored.externalModel)
+        // Other… needs a name before Save; a suggested name typed there stays Other….
+        typed.choose(model: SettingsView.Draft.other, preset: preset)
+        XCTAssertFalse(typed.transcriptionReady)
+        typed.externalModel = "microsoft/mai-transcribe-2.5"
+        XCTAssertTrue(typed.transcriptionReady)
+        XCTAssertEqual(typed.modelChoice(preset), SettingsView.Draft.other)
+        // Another provider starts from its own default.
+        typed.choose(provider: "openai")
+        XCTAssertNil(typed.stored.externalModel)
+        XCTAssertFalse(typed.otherModel)
+    }
+
+    /// A file without `transcription_mode` is not external, so admission refuses it.
+    func testSettingsWithoutATranscriptionModeAreNotExternal() async {
+        let helper = ScriptedHelper()
+        helper.shown = #"{"path":"/x/config.json","exists":true,"settings":{"editor_mode":"standard","network_isolation":"required","vocabulary":[]}}"#
+        let preferences = Preferences(run: helper.run)
+        preferences.loadSettings()
+        await settle { preferences.settings != nil }
+        XCTAssertEqual(preferences.settings?.external, false)
+        XCTAssertEqual(preferences.settings?.sendVocabulary, false)
+    }
+
+    func testAPIKeyTravelsOnStdinNeverInArguments() async {
+        let helper = ScriptedHelper()
+        let preferences = Preferences(run: helper.run)
+        let key = "sk-or-v1-synthetic-not-a-real-key"
+        preferences.setKey(key, provider: "openrouter")
+        await settle { helper.commands.contains("settings show") }
+        XCTAssertEqual(helper.calls.first, ["key", "set", "openrouter"])
+        XCTAssertFalse(helper.calls.joined().joined().contains(key))
+        XCTAssertEqual(helper.inputs, [key + "\n"])
+        XCTAssertNil(preferences.keyFailure)
+        helper.key = HelperExit(status: 1, error: "credential_write_failed")
+        preferences.removeKey(provider: "openrouter")
+        await settle { preferences.keyFailure != nil }
+        XCTAssertEqual(helper.calls.last { $0.first == "key" }, ["key", "remove", "openrouter"])
+        XCTAssertEqual(preferences.keyFailure, "credential_write_failed")
+    }
+
+    /// Settings starts its draft over on each new revision, so a key saved
+    /// before External API itself is saved must not make one: that reset the
+    /// picker to On this Mac and hid the saved key.
+    func testSavingAKeyUpdatesItsStatusWithoutRestartingTheSettingsEditor() async {
+        let helper = ScriptedHelper()
+        helper.shown = #"{"path":"/x/config.json","exists":true,"settings":{"editor_mode":"standard","network_isolation":"required","vocabulary":[],"transcription_mode":"local"},"api_keys":{"openai":false,"openrouter":false,"custom":false}}"#
+        let preferences = Preferences(run: helper.run)
+        preferences.loadSettings()
+        await settle { preferences.settings != nil }
+        let revision = preferences.settingsRevision
+        helper.shown = helper.shown.replacingOccurrences(of: #""openrouter":false"#, with: #""openrouter":true"#)
+        preferences.setKey("sk-or-v1-synthetic-not-a-real-key", provider: "openrouter")
+        await settle { preferences.apiKeys["openrouter"] == true }
+        XCTAssertFalse(preferences.changingKey)
+        XCTAssertEqual(preferences.settingsRevision, revision)
+        XCTAssertEqual(preferences.settings?.external, false)
+    }
+
+    func testWithoutAHelperNothingRuns() {
+        let preferences = Preferences(run: nil)
+        preferences.openSettings()
+        preferences.save(StoredSettings(modelId: nil))
+        preferences.setKey("sk-synthetic-not-a-real-key", provider: "openai")
+        XCTAssertFalse(preferences.hasHelper)
+        XCTAssertFalse(preferences.saving)
+        XCTAssertFalse(preferences.changingKey)
+        XCTAssertEqual(preferences.settingsRevision, 0)
+    }
+}

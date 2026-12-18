@@ -73,7 +73,8 @@ build/test tool. Agreed starting set:
   the committed file and never renders it.
 - Release: `ditto` and `shasum` on macOS, and the runner's preinstalled `gh`
   to create the GitHub release.
-- Test: `python3` (stdlib only) for `Tests/smoke.py` and
+- Test: XCTest from the selected Xcode (`xcrun swiftc` and `xcrun xctest`) for
+  `Tests/unit.sh`; `python3` (stdlib only) for `Tests/smoke.py` and
   `Tests/fake_provider.py`, plus `otool` and `security` (for a throwaway
   unlocked Keychain in headless runs).
 
@@ -86,6 +87,7 @@ From the repository root on an Apple Silicon Mac:
 
 ```sh
 bash bundle.sh
+bash Tests/unit.sh
 python3 Tests/smoke.py
 ```
 
@@ -102,6 +104,17 @@ and opens it. `just open`, `just logs`, and `just uninstall` cover the rest;
 `ouvi uninstall --yes`, and `tccutil reset Microphone`. Keep `bundle.sh`
 usable on its own: CI and releases do not use `just`.
 
+`Tests/unit.sh` compiles `Sources/Shared`, `Sources/App` and `Tests/Unit` into
+one XCTest bundle (`.build/unit/OuviTests.xctest`) with `xcrun swiftc` and runs
+it with `xcrun xctest`; extra arguments pass to `xctest`, such as
+`-XCTest PresentationTests`. There is no SwiftPM manifest: the tests share the
+app's module, so they import nothing from ouvi and reach internal types
+directly. They cover the review editor, shortcut parsing, dictation
+cancellation and late-result races (through controlled `DictationRequest` and
+`NativeCapture` substitutes), capture conversion, presentation state,
+preferences against a scripted helper, and logs. They need Xcode, not only the
+Command Line Tools, and touch no Keychain, microphone or network.
+
 `Tests/smoke.py` requires an unlocked macOS Keychain; in headless or CI runs,
 use a throwaway Keychain so tests never touch a real login Keychain. It verifies
 the bundle signature and system-only linkage (`otool -L`), compiles
@@ -113,10 +126,10 @@ without leaking provider bodies, and `uninstall --yes`, then re-verifies the
 seal.
 
 Linux static checks are not native build, render, interaction, or physical-Mac
-acceptance evidence. Hosted macOS CI runs verify compilation and loopback smoke
-behavior, not physical microphones, TCC grants across rebuilds, global shortcut
-edge cases (Secure Input, full-screen Spaces, multiple displays), live provider
-calls, or second-device Universal Clipboard locality.
+acceptance evidence. Hosted macOS CI runs verify compilation, unit tests and
+loopback smoke behavior, not physical microphones, TCC grants across rebuilds,
+global shortcut edge cases (Secure Input, full-screen Spaces, multiple
+displays), live provider calls, or second-device Universal Clipboard locality.
 
 Do not add real user audio, transcripts, or live API keys to fixtures, logs, or
 CI artifacts. This is a public repository: GitHub Actions logs and artifacts are
