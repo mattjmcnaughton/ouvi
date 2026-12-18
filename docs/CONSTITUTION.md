@@ -34,9 +34,22 @@ diagnostic logs.
 
 ## 3. User-controlled delivery
 
-ouvi must never automatically submit text, inject keystrokes, or press Enter.
-Transcripts land in the review editor with explicit Copy, Cut, and Dismiss
+ouvi must never automatically submit text or press Enter, and it must never
+deliver text anywhere the user did not explicitly choose. By default,
+transcripts land in the review editor with explicit Copy, Cut, and Dismiss
 controls rather than pasting automatically or stealing focus.
+
+Into-app delivery is the one exception, and it is opt-in and off by default.
+When the user turns it on, a separate global shortcut may put that dictation's
+transcript into the text field that had focus when the shortcut was pressed,
+by pressing ⌘V or typing synthetic text. ouvi must deliver nothing if that
+field no longer has focus, if secure input (a password field) is active, or if
+no text field had focus; the transcript then lands in the review editor with
+the reason. The record shortcut and Record button keep their review-only
+behavior. Delivery must never press Return, Enter, or Tab, and must never read
+the destination field's contents. A paste may borrow the clipboard only for
+that paste, writing with `currentHostOnly`, and puts the user's earlier
+contents back unless something else wrote to it in the meantime.
 
 Explicit Copy and Cut writes must disable Universal Clipboard sharing using the
 macOS `currentHostOnly` option. This does not prevent local clipboard managers
@@ -73,8 +86,10 @@ or platform guarantees.
 ouvi is a small, Swift-only Apple Silicon macOS application (macOS 15.3+) built
 with `swiftc` and system frameworks. Keep the app native to macOS conventions
 (system colors, materials, standard controls, and Microphone-only permissions
-with no Accessibility requirement) rather than adding cross-platform layers or
-build frameworks.
+by default) rather than adding cross-platform layers or build frameworks.
+Accessibility may be requested only when the user turns on into-app delivery
+(§3), and nothing else may depend on it. Every other feature must work, and
+ouvi must stay fully usable, without it.
 
 ## Governance
 
@@ -88,6 +103,14 @@ match existing code; identify the conflict and resolve it explicitly.
 Implementation plans and reviews must identify relevant principles and the
 evidence needed to check them. Document unverified behavior and platform-testing
 limitations rather than treating a written policy as executable enforcement.
+
+### Amendments
+
+- 2026-12-18, agreed by the project owner: §3 and §7 allow opt-in into-app delivery through a separate shortcut,
+  with Accessibility requested only for it. Rationale: pasting into the
+  focused field is the main workflow gap compared with other dictation apps,
+  and a separate, off-by-default shortcut keeps review as the default path and
+  keeps every other feature free of Accessibility.
 
 ## Document ownership
 

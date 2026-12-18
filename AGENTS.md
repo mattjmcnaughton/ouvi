@@ -44,6 +44,14 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   store (`ouvi transcripts`); it never creates or deletes them. Editing hands
   `$VISUAL`/`$EDITOR` a private copy and writes the result back into the
   original file, which keeps its name, inode, mode and creation date.
+  `AutoPaste.swift` owns opt-in into-app delivery (constitution §3): the
+  `paste_shortcut` setting (absent or null means off) registers a third
+  global shortcut, which records the focused text field through Accessibility
+  when pressed. When the result arrives, it pastes with ⌘V through
+  `ClipboardSwap` (which restores the earlier clipboard) or, with OpenAI-style
+  streaming, types appended deltas as they arrive. Keep every Accessibility
+  call in that file and behind that setting; never press Return or read a
+  field's value.
   `--synthetic-demo` enables synthetic demo controls; normal launch never falls
   back to fake results.
 - `Sources/Shared/` compiles into both binaries (`Contract.swift`,
@@ -155,7 +163,9 @@ folder the user chose), then re-verifies the seal.
 
 Linux static checks are not native build, render, interaction, or physical-Mac
 acceptance evidence. Hosted macOS CI runs verify compilation, unit tests and
-loopback smoke behavior, not physical microphones, TCC grants across rebuilds,
+loopback smoke behavior, not physical microphones, TCC grants across rebuilds
+(Microphone, and Accessibility for into-app delivery), pasting or typing into
+real apps,
 global shortcut edge cases (Secure Input, full-screen Spaces, multiple
 displays), live provider calls, or second-device Universal Clipboard locality.
 
