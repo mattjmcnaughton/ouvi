@@ -1,25 +1,32 @@
-// Probe for Apple's on-device SpeechTranscriber (macOS 26+).
-// usage: probe status | install | batch FILE | stream FILE [realtime]
+// Spike probe for Apple's on-device SpeechTranscriber (macOS 26+), used by
+// spike/check-on-device.sh. Commands:
+//   status | install | record OUT.caf | trim IN.wav OUT.wav | batch FILE | stream FILE
+// `stream` feeds the file at real-time speed with live previews on.
+// MODULE=dictation swaps in DictationTranscriber, only to exercise these
+// commands on Macs without SpeechTranscriber; ouvi itself never uses it.
 import AVFoundation
 import Foundation
 import Speech
+import os
 
-let locale = Locale(identifier: "en-US")
 func now() -> Double { ProcessInfo.processInfo.systemUptime }
-func log(_ s: String) { FileHandle.standardError.write(Data((s + "\n").utf8)) }
+func fmt(_ x: Double) -> String { String(format: "%.2f", x) }
+func fail(_ s: String) -> Never { FileHandle.standardError.write(Data((s + "\n").utf8)); exit(1) }
 
 let args = Array(CommandLine.arguments.dropFirst())
-let t0 = now()
-// MODULE=dictation uses DictationTranscriber, the fallback for Macs without SpeechTranscriber.
-let dictationMode = ProcessInfo.processInfo.environment["MODULE"] == "dictation"
-func makeModule(streaming: Bool) -> any SpeechModule {
-    if dictationMode {
-        return DictationTranscriber(locale: locale, preset: streaming ? .progressiveShortDictation : .shortDictation)
+let dictation = ProcessInfo.processInfo.environment["MODULE"] == "dictation"
+
+func module(live: Bool) async -> (any SpeechModule)? {
+    if dictation {
+        guard let locale = await DictationTranscriber.supportedLocale(equivalentTo: .current) else { return nil }
+        return DictationTranscriber(locale: locale, preset: live ? .progressiveShortDictation : .shortDictation)
     }
-    return streaming
-        ? SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
-        : SpeechTranscriber(locale: locale, preset: .transcription)
+    guard SpeechTranscriber.isAvailable,
+          let locale = await SpeechTranscriber.supportedLocale(equivalentTo: .current) else { return nil }
+    return SpeechTranscriber(locale: locale, transcriptionOptions: [],
+                             reportingOptions: live ? [.volatileResults, .fastResults] : [], attributeOptions: [])
 }
+
 func results(_ m: any SpeechModule) -> AsyncThrowingStream<(String, Bool), Error> {
     AsyncThrowingStream { c in
         Task {
@@ -31,89 +38,158 @@ func results(_ m: any SpeechModule) -> AsyncThrowingStream<(String, Bool), Error
         }
     }
 }
-let module = makeModule(streaming: false)
+
 switch args.first {
 case "status":
-    print("isAvailable:", SpeechTranscriber.isAvailable)
-    let supported = await SpeechTranscriber.supportedLocales
-    print("supported:", supported.count, supported.map(\.identifier).sorted().joined(separator: ","))
-    print("installed:", await SpeechTranscriber.installedLocales.map(\.identifier))
-    print("equivalent en-US:", await SpeechTranscriber.supportedLocale(equivalentTo: locale)?.identifier ?? "nil")
-    print("status en-US:", await AssetInventory.status(forModules: [module]))
-    print("reserved:", await AssetInventory.reservedLocales.map(\.identifier), "max:", AssetInventory.maximumReservedLocales)
-    print("best format:", await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]) as Any)
-    print("speech auth:", SFSpeechRecognizer.authorizationStatus().rawValue)
-    let dictation = DictationTranscriber(locale: locale, preset: .shortDictation)
-    print("dictation supported:", await DictationTranscriber.supportedLocales.count,
-          "installed:", await DictationTranscriber.installedLocales.map(\.identifier),
-          "status:", await AssetInventory.status(forModules: [dictation]))
-    let legacy = SFSpeechRecognizer(locale: locale)
-    print("SFSpeechRecognizer available:", legacy?.isAvailable as Any, "on-device:", legacy?.supportsOnDeviceRecognition as Any)
+    let available = SpeechTranscriber.isAvailable
+    let matched = await SpeechTranscriber.supportedLocale(equivalentTo: .current)
+    let supported = await SpeechTranscriber.supportedLocales.map(\.identifier).sorted()
+    let installed = await SpeechTranscriber.installedLocales.map(\.identifier).sorted()
+    print("speech_transcriber_available: \(available)")
+    print("current_locale: \(Locale.current.identifier), matched: \(matched?.identifier ?? "none")")
+    print("supported_locales (\(supported.count)): \(supported.joined(separator: " "))")
+    print("installed_locales: \(installed.isEmpty ? "none" : installed.joined(separator: " "))")
+    if let m = await module(live: false) {
+        let status = await AssetInventory.status(forModules: [m])
+        print("model_status: \(status)")
+    } else { print("model_status: n/a") }
+
 case "install":
-    if let request = try await AssetInventory.assetInstallationRequest(supporting: [module]) {
-        let watch = Task { while !Task.isCancelled { log("progress \(request.progress.fractionCompleted)"); try? await Task.sleep(for: .seconds(2)) } }
-        try await request.downloadAndInstall()
-        watch.cancel()
-        print("installed in \(String(format: "%.1f", now() - t0)) s")
-    } else { print("nothing to install") }
-    print("status:", await AssetInventory.status(forModules: [module]))
+    guard let m = await module(live: false) else { fail("unavailable") }
+    let start = now()
+    do {
+        if let request = try await AssetInventory.assetInstallationRequest(supporting: [m]) {
+            let watch = Task {
+                while !Task.isCancelled {
+                    FileHandle.standardError.write(Data(String(format: "  downloading %.0f%%\n", request.progress.fractionCompleted * 100).utf8))
+                    try? await Task.sleep(for: .seconds(3))
+                }
+            }
+            try await request.downloadAndInstall()
+            watch.cancel()
+            print("download: finished in \(fmt(now() - start)) s")
+        } else { print("download: nothing to download") }
+    } catch {
+        let e = error as NSError
+        print("download: failed (\(e.domain) \(e.code))")
+        exit(1)
+    }
+    let status = await AssetInventory.status(forModules: [m])
+    print("model_status_after: \(status)")
+
+case "record":
+    guard await AVCaptureDevice.requestAccess(for: .audio) else {
+        fail("Microphone access is off for this terminal app. Allow it in System Settings > Privacy & Security > Microphone, then run again.")
+    }
+    let engine = AVAudioEngine()
+    let input = engine.inputNode
+    let format = input.outputFormat(forBus: 0)
+    guard format.sampleRate > 0 else { fail("No input device.") }
+    let file = try AVAudioFile(forWriting: URL(fileURLWithPath: args[1]), settings: format.settings,
+                               commonFormat: format.commonFormat, interleaved: format.isInterleaved)
+    let peak = OSAllocatedUnfairLock(initialState: Float(0))
+    input.installTap(onBus: 0, bufferSize: 4096, format: format) { buffer, _ in
+        try? file.write(from: buffer)
+        guard let samples = buffer.floatChannelData?[0] else { return }
+        var loudest: Float = 0
+        for i in 0..<Int(buffer.frameLength) { loudest = max(loudest, abs(samples[i])) }
+        let heard = loudest
+        peak.withLock { $0 = max($0, heard) }
+    }
+    try engine.start()
+    _ = readLine()
+    input.removeTap(onBus: 0)
+    engine.stop()
+    // macOS can hand a terminal without microphone access silence instead of an error.
+    guard peak.withLock({ $0 }) > 0.001 else {
+        fail("The recording was silent. Check the input device in Sound settings and that your terminal app may use the microphone (System Settings > Privacy & Security > Microphone).")
+    }
+    print(fmt(Double(file.length) / format.sampleRate))
+
+case "trim":
+    // Cut the recording 0.1 s after the last 50 ms window within 20 dB of
+    // the loudest one, as if Stop came right after the last word. A key
+    // click is too short to count as speech.
+    let source = try AVAudioFile(forReading: URL(fileURLWithPath: args[1]))
+    let buffer = AVAudioPCMBuffer(pcmFormat: source.processingFormat, frameCapacity: AVAudioFrameCount(source.length))!
+    try source.read(into: buffer)
+    let samples = buffer.floatChannelData![0], count = Int(buffer.frameLength)
+    let rate = source.processingFormat.sampleRate, window = Int(rate / 20)
+    var energy: [Float] = []
+    for start in stride(from: 0, to: count, by: window) {
+        let end = min(count, start + window)
+        var sum: Float = 0
+        for i in start..<end { sum += samples[i] * samples[i] }
+        energy.append(sum / Float(end - start))
+    }
+    let loudest = energy.max() ?? 0
+    let last = energy.lastIndex { $0 >= loudest * 0.01 } ?? (energy.count - 1)
+    let keep = min(count, (last + 1) * window + Int(rate / 10))
+    buffer.frameLength = AVAudioFrameCount(keep)
+    let output = try AVAudioFile(forWriting: URL(fileURLWithPath: args[2]), settings: source.fileFormat.settings,
+                                 commonFormat: .pcmFormatFloat32, interleaved: false)
+    try output.write(from: buffer)
+    print(fmt(Double(count - keep) / rate))
+
 case "batch", "stream":
-    let streaming = args[0] == "stream"
-    let realtime = args.count > 2
-    let transcriber = makeModule(streaming: streaming)
+    let live = args[0] == "stream"
+    guard let m = await module(live: live) else { fail("unavailable") }
+    guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [m]) else { fail("no audio format") }
     let file = try AVAudioFile(forReading: URL(fileURLWithPath: args[1]))
-    guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else { log("no format"); exit(2) }
     let duration = Double(file.length) / file.processingFormat.sampleRate
-    // Read the whole file, convert to the analyzer format, feed in 100 ms buffers.
     let source = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length))!
     try file.read(into: source)
     let converter = AVAudioConverter(from: file.processingFormat, to: format)!
-    let outCap = AVAudioFrameCount(Double(source.frameLength) * format.sampleRate / file.processingFormat.sampleRate) + 1024
-    let converted = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: outCap)!
+    let capacity = AVAudioFrameCount(Double(source.frameLength) * format.sampleRate / file.processingFormat.sampleRate) + 1024
+    let converted = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity)!
     var fed = false
-    var err: NSError?
-    converter.convert(to: converted, error: &err) { _, status in
+    var error: NSError?
+    converter.convert(to: converted, error: &error) { _, status in
         if fed { status.pointee = .endOfStream; return nil }
         fed = true; status.pointee = .haveData; return source
     }
-    if let err { throw err }
-    let (input, cont) = AsyncStream<AnalyzerInput>.makeStream()
-    let analyzer = SpeechAnalyzer(modules: [transcriber])
-    let setup = now()
+    if let error { throw error }
+    let (input, feed) = AsyncStream<AnalyzerInput>.makeStream()
+    let analyzer = SpeechAnalyzer(modules: [m])
     try await analyzer.start(inputSequence: input)
-    log("start: \(String(format: "%.3f", now() - setup)) s")
+    let started = now()
     let reader = Task {
-        var final = ""
-        var firstPartial: Double?
-        for try await (text, isFinal) in results(transcriber) {
-            if isFinal { final += text } else {
-                if firstPartial == nil { firstPartial = now() }
-                log(String(format: "~ %.2f %@", now() - setup, final + text))
+        var final = "", pending = "", firstPreview: Double?, previews = 0
+        for try await (text, isFinal) in results(m) {
+            if isFinal { final += text; pending = "" } else if !text.isEmpty {
+                pending = text
+                previews += 1
+                if firstPreview == nil { firstPreview = now() - started }
             }
         }
-        return (final, firstPartial)
+        return (final, pending, firstPreview, previews)
     }
+    // 100 ms buffers, like the microphone; in real time when streaming.
     let chunk = AVAudioFrameCount(format.sampleRate / 10)
+    let bytes = Int(format.streamDescription.pointee.mBytesPerFrame)
     var offset: AVAudioFrameCount = 0
-    let feedStart = now()
     while offset < converted.frameLength {
         let n = min(chunk, converted.frameLength - offset)
         let piece = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: n)!
         piece.frameLength = n
-        let bytes = Int(format.streamDescription.pointee.mBytesPerFrame)
-        memcpy(piece.audioBufferList.pointee.mBuffers.mData!, converted.audioBufferList.pointee.mBuffers.mData! + Int(offset) * bytes, Int(n) * bytes)
-        cont.yield(AnalyzerInput(buffer: piece))
+        memcpy(piece.audioBufferList.pointee.mBuffers.mData!,
+               converted.audioBufferList.pointee.mBuffers.mData! + Int(offset) * bytes, Int(n) * bytes)
+        feed.yield(AnalyzerInput(buffer: piece))
         offset += n
-        if realtime { try await Task.sleep(for: .milliseconds(100)) }
+        if live { try await Task.sleep(for: .milliseconds(100)) }
     }
     let stop = now()
-    cont.finish()
+    feed.finish()
     try await analyzer.finalizeAndFinishThroughEndOfInput()
-    let (text, firstPartial) = try await reader.value
+    let (text, pending, firstPreview, previews) = try await reader.value
     let done = now()
-    print(text.trimmingCharacters(in: .whitespaces))
-    log(String(format: "audio %.2f s, feed %.2f s, stop->final %.3f s, total %.3f s%@", duration, stop - feedStart, done - stop, done - setup,
-               firstPartial.map { String(format: ", first partial at %.2f s", $0 - feedStart) } ?? ""))
+    print("text: \(text.trimmingCharacters(in: .whitespacesAndNewlines))")
+    // Words previewed but never finalized: lost if the app keeps only final text.
+    if !pending.isEmpty { print("never finalized: \(pending.trimmingCharacters(in: .whitespacesAndNewlines))") }
+    var timing = "timing: audio \(fmt(duration)) s, final text \(fmt(done - stop)) s after Stop"
+    if live { timing += ", first preview \(firstPreview.map(fmt) ?? "none") s after audio began, \(previews) previews" }
+    print(timing)
+
 default:
-    log("usage: probe status | install | batch FILE | stream FILE [realtime]")
+    fail("usage: probe status | install | record OUT.caf | trim IN.wav OUT.wav | batch FILE | stream FILE")
 }
