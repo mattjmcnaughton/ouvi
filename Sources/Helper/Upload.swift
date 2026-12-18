@@ -109,7 +109,9 @@ func postprocess(_ text: String, settings: StoredSettings, key: String?) async t
     }
     guard let first = try JSONDecoder().decode(Completion.self, from: reply).choices.first,
           first.finish_reason == nil || first.finish_reason == "stop", first.message.refusal == nil,
-          !first.message.content.allSatisfy(\.isWhitespace) else { throw Failure("external_failed") }
+          !first.message.content.allSatisfy(\.isWhitespace),
+          // A reply far longer than the dictation is an answer to it, not an edit of it.
+          first.message.content.count <= max(text.count * 3 + 200, 1_000) else { throw Failure("external_failed") }
     return try checkedTranscript(first.message.content, terms: [])
 }
 

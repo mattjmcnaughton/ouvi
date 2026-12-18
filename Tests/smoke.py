@@ -211,6 +211,9 @@ def smoke(root, server):
             run(helper, "postprocess", data=b"um two", error=error)
             assert len(server.requests) == before + 1
             assert server.requests[-1]["headers"]["authorization"] == "Bearer speech-only"
+        # An answer to the dictation, not an edit of it, is refused.
+        server.reply = {"status": 200, "json": {"choices": [{"message": {"content": "x" * 2000}}]}}
+        run(helper, "postprocess", data=b"um two", error=b"external_failed")
         save()
         server.reply = {"hang": True}
         before = len(server.requests)
