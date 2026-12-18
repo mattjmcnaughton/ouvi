@@ -65,6 +65,8 @@ build/test tool. Agreed starting set:
 - Runtime: Swift and Apple system frameworks only. Linked binaries may depend
   only on `/System/Library/`, `/usr/lib/`, and `@rpath/libswift*`.
 - Build: `bash`, `xcrun swiftc`, `strip`, `plutil`, and `codesign`.
+- Local install: `just` runs the `justfile` recipes. It wraps `bundle.sh`
+  and is never required to build; CI and releases call `bundle.sh` directly.
 - Test: `python3` (stdlib only) for `Tests/smoke.py` and
   `Tests/fake_provider.py`, plus `otool` and `security` (for a throwaway
   unlocked Keychain in headless runs).
@@ -83,6 +85,16 @@ python3 Tests/smoke.py
 
 `bundle.sh` refuses to overwrite an existing `.build/ouvi.app` (move or remove
 it aside first). Set `OUVI_VERSION` to stamp `CFBundleShortVersionString`.
+
+For a local install, the `justfile` (adapted from Hagig's) wraps the same
+script: `just build` runs `bash bundle.sh`; `just install` quits the running
+app (matched by its full executable path, since the helper and the cask's CLI
+are also named `ouvi`), keeps the replaced copy as `.build/ouvi.previous.app`,
+moves the build to `~/Applications/ouvi.app` (`OUVI_INSTALL_DIR` overrides),
+and opens it. `just open`, `just logs`, and `just uninstall` cover the rest;
+`just uninstall` asks first, then runs the app's `--unregister-login-item`,
+`ouvi uninstall --yes`, and `tccutil reset Microphone`. Keep `bundle.sh`
+usable on its own: CI and releases do not use `just`.
 
 `Tests/smoke.py` requires an unlocked macOS Keychain; in headless or CI runs,
 use a throwaway Keychain so tests never touch a real login Keychain. It verifies

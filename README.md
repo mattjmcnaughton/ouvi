@@ -92,11 +92,23 @@ Run `ouvi uninstall --yes` first: Homebrew can't remove Keychain items. This doe
 
 ## Build from source
 
-You need an Apple silicon Mac with Xcode 16.4 or later. There's no SwiftPM step and no third-party code.
+You need an Apple silicon Mac with Xcode 16.4 or later and [just](https://github.com/casey/just) (`brew install just`). There's no SwiftPM step and no third-party code.
 
 ```sh
-bash bundle.sh                    # builds .build/ouvi.app (OUVI_VERSION=x.y.z to stamp a version)
-python3 Tests/smoke.py            # loopback end-to-end test; needs an unlocked Keychain
+git clone https://github.com/mattjmcnaughton/ouvi.git
+cd ouvi
+just build
+just install
+```
+
+`just build` writes `.build/ouvi.app` and refuses to overwrite an existing build. Prefix it with `OUVI_VERSION=x.y.z` to stamp a version, or `DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer` to pick an Xcode. `just install` quits a running copy, moves the build to `~/Applications/ouvi.app`, and opens it; set `OUVI_INSTALL_DIR=/Applications` to install there instead, and use the same variable for the other recipes. Don't also install the cask, since both copies share one bundle ID. Because the build is signed ad hoc, macOS asks for microphone access again after each install.
+
+To update, run `git pull && just build && just install`. The replaced app is kept as `.build/ouvi.previous.app` until the next install. `just open` opens the app and `just logs` opens its log folder. `just uninstall` lists what it will delete and asks once, then turns off **Open at login**, quits ouvi, deletes the app, its builds, settings, logs, and saved keys, and resets microphone access.
+
+`just build` runs `bash bundle.sh`, which works without just. To run the loopback end-to-end test (it needs an unlocked Keychain):
+
+```sh
+python3 Tests/smoke.py
 ```
 
 CI runs both on macOS 15 and macOS 26. Read [AGENTS.md](AGENTS.md) and [the constitution](docs/CONSTITUTION.md) before contributing.
