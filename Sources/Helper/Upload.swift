@@ -26,31 +26,6 @@ func readAudio(_ path: String) throws -> Data {
     return data
 }
 
-private func wav(_ pcm: Data) throws -> Data? {
-    guard !pcm.isEmpty, pcm.count <= maxPCM, pcm.count % 4 == 0 else { throw Failure("invalid_audio") }
-    let size = UInt32(pcm.count / 2)
-    var data = Data("RIFF".utf8)
-    func write<T: FixedWidthInteger>(_ value: T) {
-        withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
-    }
-    write(36 + size)
-    data.append(contentsOf: "WAVEfmt ".utf8)
-    write(UInt32(16)); write(UInt16(1)); write(UInt16(1))
-    write(UInt32(16000)); write(UInt32(32000)); write(UInt16(2)); write(UInt16(16))
-    data.append(contentsOf: "data".utf8)
-    write(size)
-    var audible = false
-    try pcm.withUnsafeBytes { bytes in
-        for offset in stride(from: 0, to: bytes.count, by: 4) {
-            let sample = bytes.loadUnaligned(fromByteOffset: offset, as: Float.self)
-            guard abs(sample) <= 1 else { throw Failure("invalid_audio") }
-            if abs(sample) >= 0.001 { audible = true }
-            write(Int16((sample * 32767).rounded(.toNearestOrEven)))
-        }
-    }
-    return audible ? data : nil
-}
-
 final class NoRedirect: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
@@ -60,7 +35,14 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
 }
 
 func transcribe(_ pcm: Data, settings: StoredSettings, endpoint: URL, key: String?) async throws -> String {
-    guard let audio = try wav(pcm) else { return "" }
+    let format = settings.speech.batchAudioFormat
+    let audio: Data
+    do {
+        guard let encoded = try BatchAudio.encode(pcm, format: format) else { return "" }
+        audio = encoded
+    } catch {
+        throw Failure("invalid_audio")
+    }
     let boundary = UUID().uuidString
     var body = Data()
     func add(_ line: String) { body.append(contentsOf: (line + "\r\n").utf8) }
@@ -75,8 +57,8 @@ func transcribe(_ pcm: Data, settings: StoredSettings, endpoint: URL, key: Strin
     let terms = settings.sendVocabulary ? settings.vocabulary : []
     if !terms.isEmpty { field("prompt", "Vocabulary: \(terms.joined(separator: ", ")).") }
     add("--\(boundary)")
-    add("Content-Disposition: form-data; name=\"file\"; filename=\"audio.wav\"")
-    add("Content-Type: audio/wav\r\n")
+    add("Content-Disposition: form-data; name=\"file\"; filename=\"\(format.filename)\"")
+    add("Content-Type: \(format.contentType)\r\n")
     body.append(audio)
     add("\r\n--\(boundary)--")
 

@@ -48,6 +48,13 @@ extension StoredSettings {
     }
 }
 
+enum BatchAudioFormat: Equatable {
+    case m4a, wav
+
+    var filename: String { self == .m4a ? "audio.m4a" : "audio.wav" }
+    var contentType: String { self == .m4a ? "audio/mp4" : "audio/wav" }
+}
+
 struct Destination: Equatable {
     let provider: String
     let override: String?
@@ -59,6 +66,12 @@ struct Destination: Equatable {
 
     var address: String { override ?? StoredSettings.presets[provider]?.baseUrl ?? "" }
     var host: String { URL(string: address)?.host ?? "your endpoint" }
+
+    /// OpenAI and OpenRouter presets (including regional or gateway endpoint overrides)
+    /// upload compressed M4A audio; Custom stays on raw WAV for local and minimal servers.
+    var batchAudioFormat: BatchAudioFormat {
+        StoredSettings.presets[provider] != nil ? .m4a : .wav
+    }
 }
 
 let maxPCM = 300 * 16_000 * MemoryLayout<Float>.size
