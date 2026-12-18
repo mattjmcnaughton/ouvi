@@ -26,26 +26,29 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   scoped per config directory and bound to its address: a preset's default
   address keeps the original item, and each override gets its own item under
   `com.mattjmcnaughton.ouvi.api-key.<provider>:<profile>`), and the
-  `transcribe`, `postprocess`, `settings`, `key`, and `uninstall --yes`
-  commands. A missing or unreadable key fails closed with
+  `transcribe`, `postprocess`, `settings`, `key`, `transcripts`, and
+  `uninstall --yes` commands. A missing or unreadable key fails closed with
   `credential_unavailable`; only a Custom address with no key saved at all may
   send a request without one.
 - `Sources/App/` and `Sources/MenuBar/` build `Contents/MacOS/ouvi`: the menu
   bar popover, nonactivating shortcut panel, microphone capture, review editor
   (Standard and bounded Vim modes writing only through `LocalClipboard` with
   `currentHostOnly`), settings UI, and login item (`SMAppService.mainApp`).
-  With saving on, `TranscriptStore` writes the text of each review Copy or Cut
+  With saving on, `TranscriptStore` (in `Sources/Shared/`) writes the text of each review Copy or Cut
   to its own `0600` file in a `0700` folder (`$XDG_STATE_HOME/ouvi/transcripts`
   by default) and `TranscriptsView` browses and deletes them. The store lists
   and deletes only files it named (`ouvi-<time>-<UUID>.txt`), refuses a folder
   that is not private to the user instead of changing its permissions, and the
   folder picker uses an `ouvi-transcripts` folder inside the one chosen. The
-  helper never reads or writes transcripts.
+  helper only lists, prints and edits existing transcripts through the same
+  store (`ouvi transcripts`); it never creates or deletes them. Editing hands
+  `$VISUAL`/`$EDITOR` a private copy and writes the result back into the
+  original file, which keeps its name, inode, mode and creation date.
   `--synthetic-demo` enables synthetic demo controls; normal launch never falls
   back to fake results.
 - `Sources/Shared/` compiles into both binaries (`Contract.swift`,
   `Preferences.swift`, `MicrophoneCapture.swift`, `Shortcut.swift`,
-  `AppLog.swift`). Content-free JSONL logs live at
+  `AppLog.swift`, `TranscriptStore.swift`). Content-free JSONL logs live at
   `~/.local/state/ouvi/logs/app.log` (honoring `XDG_STATE_HOME`), `0600` with
   fixed event names and token-sanitized fields, rotating past 1 MiB to
   `app.log.1`.
@@ -128,7 +131,7 @@ cancellation and late-result races (through controlled `DictationRequest` and
 `NativeCapture` substitutes), capture conversion, presentation state,
 preferences against a scripted helper, logs, the cleanup stage (cancellation,
 denial, and its log events), and the transcript store (what Copy saves, private
-modes, and deleting only its own files). They need Xcode, not only the
+modes, deleting only its own files, and editing in place). They need Xcode, not only the
 Command Line Tools, and touch no Keychain, microphone or network.
 
 `Tests/smoke.py` requires an unlocked macOS Keychain; in headless or CI runs,
@@ -139,7 +142,8 @@ save/read/remove and base-URL binding, loopback HTTP upload
 (`Tests/fake_provider.py` and `Tests/fixtures/speech.wav`), loopback WebSocket
 streaming, cancellation and mid-recording settings-change guards, error codes
 without leaking provider bodies, endpoint overrides with a key per address,
-`postprocess` against the fake provider's chat route, and `uninstall --yes`
+`postprocess` against the fake provider's chat route, `transcripts list`,
+`show` and `edit` with a rename-saving `$VISUAL`, and `uninstall --yes`
 (which removes the default transcripts folder and every saved key but leaves a
 folder the user chose), then re-verifies the seal.
 

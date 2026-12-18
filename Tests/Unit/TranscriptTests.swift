@@ -66,6 +66,49 @@ final class TranscriptTests: XCTestCase {
         XCTAssertThrowsError(try store.list())
     }
 
+    func testEditKeepsTheFileItsNameModeAndDateWhateverTheEditorDoes() throws {
+        let fs = FileManager.default
+        let root = fs.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fs.removeItem(at: root) }
+        let store = TranscriptStore(root.path)
+        try store.save("um two")
+        let entry = try XCTUnwrap(store.list().first)
+        let file = root.appendingPathComponent(entry.id)
+        let before = try fs.attributesOfItem(atPath: file.path)
+        // Save as rename-based editors do: a new file, with a looser mode and a trailing newline.
+        XCTAssertTrue(try store.edit(entry) { copy in
+            XCTAssertEqual(try String(contentsOf: copy, encoding: .utf8), "um two")
+            let replacement = copy.appendingPathExtension("new")
+            try Data("two minutes\n日本語\n".utf8).write(to: replacement)
+            try fs.setAttributes([.posixPermissions: 0o644], ofItemAtPath: replacement.path)
+            _ = try fs.replaceItemAt(copy, withItemAt: replacement)
+        })
+        let after = try fs.attributesOfItem(atPath: file.path)
+        XCTAssertEqual(after[.systemFileNumber] as? Int, before[.systemFileNumber] as? Int)
+        XCTAssertEqual(after[.creationDate] as? Date, before[.creationDate] as? Date)
+        XCTAssertEqual(after[.posixPermissions] as? Int, 0o600)
+        XCTAssertEqual(try fs.contentsOfDirectory(atPath: root.path), [entry.id])
+        let edited = try XCTUnwrap(store.list().first)
+        XCTAssertEqual(edited.date, entry.date)
+        XCTAssertEqual(try store.text(edited), "two minutes\n日本語")
+        // The app's entry from before the edit still reads the new text.
+        XCTAssertEqual(try store.text(entry), "two minutes\n日本語")
+        XCTAssertFalse(try store.edit(edited) { _ in })
+        XCTAssertThrowsError(try store.edit(edited) { try Data(" \n".utf8).write(to: $0) }) {
+            XCTAssertTrue($0 is TranscriptStore.BlankEdit)
+        }
+        struct Quit: Error {}
+        XCTAssertThrowsError(try store.edit(edited) { try Data("lost".utf8).write(to: $0); throw Quit() })
+        XCTAssertEqual(try store.text(edited), "two minutes\n日本語")
+        XCTAssertEqual(try fs.contentsOfDirectory(atPath: root.path), [entry.id])
+        // Never write through a link swapped in for the transcript.
+        let other = root.appendingPathComponent("notes.txt")
+        try fs.moveItem(at: file, to: other)
+        try fs.createSymbolicLink(at: file, withDestinationURL: other)
+        XCTAssertThrowsError(try store.edit(edited) { try Data("changed".utf8).write(to: $0) })
+        XCTAssertEqual(try String(contentsOf: other, encoding: .utf8), "two minutes\n日本語")
+    }
+
     func testHistoryLogsCountsButNeverTextNamesOrFolders() throws {
         let fs = FileManager.default
         let root = fs.temporaryDirectory.appendingPathComponent("SENTINEL-\(UUID().uuidString)")

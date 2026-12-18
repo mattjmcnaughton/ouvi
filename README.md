@@ -65,7 +65,7 @@ Both start **off**. You can use either without the other.
 
 - In **Settings › Cleanup**, enable **Transcript post-processing** and choose the provider, endpoint and model independently of Speech. The default is `gpt-4.1-mini` on OpenAI or `openai/gpt-4.1-mini` on OpenRouter. Save, then add a key with chat completions access. The same provider at the same address shares a key across both tabs.
 - After Stop, the model removes fillers and corrects punctuation and spoken numbers. Live previews stay raw. Review **Cleaned** and **Original** before copying: models can change meaning. Each version keeps your edits until dismissal. If cleanup fails, you still get the original.
-- In **Settings › General**, enable **Save transcripts to disk**. Each successful Copy or Cut in review saves exactly what you copied, including edits or just the selection. Dismissing without copying saves nothing. **Browse transcripts…** works even with saving off. Read, copy, reveal in Finder or delete individual files, or confirm **Delete all** for the listed files. Copying the same text twice in a row, or copying from history, doesn't create another file.
+- In **Settings › General**, enable **Save transcripts to disk**. Each successful Copy or Cut in review saves exactly what you copied, including edits or just the selection. Dismissing without copying saves nothing. **Browse transcripts…** works even with saving off. Read, copy, reveal in Finder or delete individual files, or confirm **Delete all** for the listed files. Copying the same text twice in a row, or copying from history, doesn't create another file. To fix a transcript in your editor, run `ouvi transcripts edit` (see [Command line](#command-line)); the Transcripts page shows the new text the next time you open it.
 
 ## Privacy
 
@@ -89,6 +89,9 @@ ouvi postprocess < draft.txt      # send text only, requires Cleanup enabled
 ouvi settings show                # print settings as JSON
 ouvi key set openai < key.txt     # store a key from stdin
 ouvi key set openrouter --cleanup < key.txt  # target the saved Cleanup address
+ouvi transcripts list              # saved transcripts, newest first, numbered
+ouvi transcripts edit 2            # open number 2 in $VISUAL, $EDITOR or vi
+ouvi transcripts show 2            # print number 2
 ouvi uninstall --yes              # delete settings, logs, default history and keys
 ```
 

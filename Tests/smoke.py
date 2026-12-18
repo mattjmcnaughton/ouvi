@@ -13,6 +13,7 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 import wave
 
 HERE = Path(__file__).resolve().parent
@@ -230,6 +231,22 @@ def smoke(root, server):
             folder.mkdir(parents=True, mode=0o700)
             (folder / "fixture.txt").write_text("example")
         save(save_transcripts=True, transcripts_dir=str(chosen))
+        name = f"ouvi-2026-01-02T030405Z-{str(uuid.uuid4()).upper()}.txt"
+        os.close(os.open(chosen / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        (chosen / name).write_text("um two")
+        inode = (chosen / name).stat().st_ino
+        listed = run(helper, "transcripts", "list").decode()
+        assert listed.startswith("1  ") and listed.endswith("  um two\n") and listed.count("\n") == 1, listed
+        env["VISUAL"] = "sh -c 'printf \"two minutes\\n\" > \"$0.new\" && chmod 644 \"$0.new\" && mv \"$0.new\" \"$0\"'"
+        run(helper, "transcripts", "edit")
+        assert run(helper, "transcripts", "show", "1") == b"two minutes\n"
+        assert (chosen / name).read_bytes() == b"two minutes" and (chosen / name).stat().st_ino == inode
+        assert (chosen / name).stat().st_mode & 0o777 == 0o600
+        assert sorted(os.listdir(chosen)) == ["fixture.txt", name]
+        env["VISUAL"] = "false"
+        run(helper, "transcripts", "edit", error=b"editor_failed")
+        run(helper, "transcripts", "show", "2", error=b"transcript_not_found")
+        del env["VISUAL"]
     finally:
         run(helper, "uninstall", "--yes")
     assert not config.exists() and not default.exists() and (chosen / "fixture.txt").exists()

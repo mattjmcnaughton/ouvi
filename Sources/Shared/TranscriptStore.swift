@@ -50,7 +50,10 @@ struct TranscriptStore {
         let dir = try directory()
         defer { close(dir) }
         let stamp = Date.now.ISO8601Format(.iso8601.timeSeparator(.omitted))
-        let name = "ouvi-\(stamp)-\(UUID().uuidString).txt"
+        try create("ouvi-\(stamp)-\(UUID().uuidString).txt", in: dir, text: text)
+    }
+
+    private func create(_ name: String, in dir: Int32, text: String) throws {
         let fd = openat(dir, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw POSIXError(.EIO) }
         let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
@@ -101,6 +104,57 @@ struct TranscriptStore {
         let dir = try directory()
         defer { close(dir) }
         return try read(entry.id, in: dir, inode: entry.inode, limit: 1 << 20)
+    }
+
+    /// The edited text was blank; the transcript is unchanged.
+    struct BlankEdit: Error {}
+
+    /// Hands `editor` a private copy of the transcript in this folder, then
+    /// writes what it leaves back into the original file in place, so the file
+    /// keeps its name, mode, inode and creation date even when an editor saves
+    /// by renaming. Returns whether the text changed. The copy is removed
+    /// afterwards, unless writing back failed and it holds the only edited text.
+    func edit(_ entry: Entry, with editor: (URL) throws -> Void) throws -> Bool {
+        let dir = try directory()
+        defer { close(dir) }
+        let original = try read(entry.id, in: dir, inode: entry.inode, limit: 1 << 20)
+        let draft = ".ouvi-edit-\(UUID().uuidString).txt"
+        try create(draft, in: dir, text: original)
+        var keep = false
+        defer { if !keep { unlinkat(dir, draft, 0) } }
+        try editor(folder.appendingPathComponent(draft))
+        var text = try readDraft(draft, in: dir)
+        // Most editors end a saved file with a newline that Copy never included.
+        if !original.hasSuffix("\n"), text.last == "\n" { text.removeLast() }
+        guard text != original else { return false }
+        guard !text.allSatisfy(\.isWhitespace) else { throw BlankEdit() }
+        guard text.utf8.count <= 1 << 20 else { throw POSIXError(.EFBIG) }
+        let fd = openat(dir, entry.id, O_WRONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { throw POSIXError(.EIO) }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_ino == entry.inode, inspect(entry.id, in: dir)?.st_ino == entry.inode
+        else { throw POSIXError(.EACCES) }
+        keep = true
+        try file.truncate(atOffset: 0)
+        try file.write(contentsOf: Data(text.utf8))
+        try file.close()
+        keep = false
+        return true
+    }
+
+    /// An editor that saves by renaming replaces the copy, perhaps with another
+    /// mode, so accept any regular file of ours there that others can't write.
+    private func readDraft(_ name: String, in dir: Int32) throws -> String {
+        let fd = openat(dir, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { throw POSIXError(.ENOENT) }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid(),
+              info.st_mode & 0o022 == 0 else { throw POSIXError(.EACCES) }
+        let data = try file.read(upToCount: (1 << 20) + 1) ?? Data()
+        guard data.count <= 1 << 20 else { throw POSIXError(.EFBIG) }
+        return String(decoding: data, as: UTF8.self)
     }
 
     func delete(_ entries: [Entry]) throws {

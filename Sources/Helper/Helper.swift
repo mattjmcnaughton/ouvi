@@ -66,12 +66,14 @@ enum Helper {
             catch let error as Failure { throw error }
             catch { throw Failure("config_write_failed") }
         case ["uninstall", "--yes"]: try store.uninstall()
+        case _ where args.first == "transcripts": try transcripts(Array(args.dropFirst()), store)
         case ["--help"], []:
             print("""
             ouvi transcribe FILE.wav  (uploads to the saved Speech provider)
             ouvi settings show | settings set [--replace]  (JSON on stdin)
             ouvi postprocess  (transcript on stdin; requires Cleanup enabled)
             ouvi key set|remove openai|openrouter|custom [--cleanup]  (key on stdin)
+            \(transcriptsUsage)
             ouvi uninstall --yes  (deletes settings, logs, default transcripts and keys)
             """)
         default:

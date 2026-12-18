@@ -105,7 +105,13 @@ network when you use it as described above.
 | Audio and unsaved review drafts | Memory | The app drops both draft versions on dismissal. The CLI never adds history. |
 | Opt-in history | `$XDG_STATE_HOME/ouvi/transcripts` (normally `~/.local/state/ouvi/transcripts`) or your chosen location | Each successful review Copy or Cut saves the exported text only, skipping blank text and a repeat of the text just saved. One timestamped plain text file (`0600`) in an owner-only folder (`0700`). |
 
-The app writes history itself. The folder picker uses a dedicated subfolder
+The app writes history itself. The `ouvi transcripts` command lists, prints
+and edits existing files but never creates or deletes them. `edit` gives your
+`$VISUAL` or `$EDITOR` (default `vi`) a temporary `0600` copy, hidden in the
+same folder, then writes the result back into the original file so it keeps
+its name, mode and creation date. The copy is removed afterwards. A blank
+result, a failed editor or a file that changed identity leaves the original
+untouched. Your editor may keep its own swap or backup files. The folder picker uses a dedicated subfolder
 and refuses a non-private folder rather than changing existing permissions.
 Browsing checks names, owner, mode and file type, rejects links, and checks
 file identity again for reads and deletions. Delete all targets the listed
