@@ -48,8 +48,12 @@ final class DictationTests: XCTestCase {
             request.settings = StoredSettings(modelId: nil)
             request.settings?.postprocess = true
             request.settings?.cleanupBaseUrl = "https://chat.example/v1"
+            let logs = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)/state/ouvi/logs")
+            defer { try? FileManager.default.removeItem(at: logs.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()) }
+            let log = AppLog()
+            log.use(directory: logs)
             let controller = DictationController(presentation: model, makeRequest: { request },
-                permission: { true }, makeCapture: { _, _ in ControlledCapture() })
+                permission: { true }, makeCapture: { _, _ in ControlledCapture() }, log: log)
             controller.record()
             try await wait { request.admission != nil }
             request.admission?.resume(returning: Self.standard)
@@ -76,6 +80,14 @@ final class DictationTests: XCTestCase {
                 XCTAssertEqual(model.transcript, scenario == "success" ? "15" : "um fifteen")
                 if scenario == "denied" { XCTAssertTrue(model.reviewNote?.contains("permissions") == true) }
             }
+            // A cancelled cleanup logs neither outcome, and no line carries the text or the address.
+            try await Task.sleep(for: .milliseconds(50))
+            log.flush()
+            let raw = try String(contentsOf: logs.appendingPathComponent(AppLog.fileName), encoding: .utf8)
+            XCTAssertFalse(raw.contains("fifteen") || raw.contains("chat.example"))
+            XCTAssertEqual(raw.contains("\"cleanup_completed\",\"duration_ms\""), scenario == "success")
+            XCTAssertEqual(raw.contains("\"cleanup_failed\",\"code\":\"external_unauthorized\""), scenario == "denied")
+            XCTAssertEqual(raw.contains("cleanup_"), scenario != "cancel")
         }
     }
 

@@ -27,6 +27,7 @@ struct SettingsView: View {
     @State private var browsing = false
     let chooseFolder: () -> String?
     let copy: (String) -> Bool
+    let log: AppLog
     let heightLimit: CGFloat?
     @ObservedObject var preferences: Preferences
     /// Nil hides Open at login.
@@ -163,7 +164,8 @@ struct SettingsView: View {
     }
 
     init(preferences: Preferences, loginItem: LoginItem?, revealLogs: ((String) -> Void)?, heightLimit: CGFloat?,
-         chooseFolder: @escaping () -> String?, copy: @escaping (String) -> Bool) {
+         chooseFolder: @escaping () -> String?, copy: @escaping (String) -> Bool, log: AppLog) {
+        self.log = log
         self.chooseFolder = chooseFolder
         self.copy = copy
         self.heightLimit = heightLimit
@@ -178,7 +180,7 @@ struct SettingsView: View {
 
     var body: some View {
         if browsing {
-            TranscriptsView(store: TranscriptStore(draft.transcriptsDir), copy: copy) { browsing = false }
+            TranscriptsView(store: TranscriptStore(draft.transcriptsDir, log: log), copy: copy) { browsing = false }
         } else {
             settings
         }

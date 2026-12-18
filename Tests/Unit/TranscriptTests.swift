@@ -66,6 +66,32 @@ final class TranscriptTests: XCTestCase {
         XCTAssertThrowsError(try store.list())
     }
 
+    func testHistoryLogsCountsButNeverTextNamesOrFolders() throws {
+        let fs = FileManager.default
+        let root = fs.temporaryDirectory.appendingPathComponent("SENTINEL-\(UUID().uuidString)")
+        defer { try? fs.removeItem(at: root) }
+        let logs = root.appendingPathComponent("state/ouvi/logs")
+        let log = AppLog()
+        log.use(directory: logs)
+        let store = TranscriptStore(root.appendingPathComponent("chosen").path, log: log)
+        try store.save("SENTINEL transcript")
+        try store.save("second")
+        let entries = try store.list()
+        try store.delete(entries)
+        try fs.setAttributes([.posixPermissions: 0o755], ofItemAtPath: store.folder.path)
+        XCTAssertThrowsError(try store.save("refused"))
+        log.flush()
+        let raw = try String(contentsOf: logs.appendingPathComponent(AppLog.fileName), encoding: .utf8)
+        XCTAssertFalse(raw.contains("SENTINEL") || raw.contains(entries[0].id) || raw.contains("chosen"))
+        let lines = try raw.split(separator: "\n").map {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any])
+        }
+        XCTAssertEqual(lines.map { $0["event"] as? String },
+                       ["transcript_saved", "transcript_saved", "transcripts_deleted", "transcript_save_failed"])
+        XCTAssertEqual(lines[2]["count"] as? Int, 2)
+        XCTAssertEqual(lines[3]["level"] as? String, "warning")
+    }
+
     @MainActor
     func testOldSettingsAndIndependentEndpoints() throws {
         let old = Data(#"{"editorMode":"standard","networkIsolation":"required","vocabulary":[],"transcriptionMode":"external"}"#.utf8)

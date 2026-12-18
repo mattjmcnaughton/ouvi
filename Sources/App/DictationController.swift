@@ -140,10 +140,13 @@ public final class DictationController {
             var note: String?
             if let settings, settings.postprocess, !text.isEmpty {
                 presentation.cleaning(host: settings.cleanup.host)
+                let started = ContinuousClock.now
+                var failure: String?
                 do {
                     cleaned = try await request.clean(text)
                     note = "Cleaned by \(settings.cleanup.host) · \(settings.cleanupModelID)"
                 } catch {
+                    failure = (error as? BackendFailure)?.code ?? "generic_failure"
                     if (error as? BackendFailure)?.issue == .externalKey {
                         note = "Showing original. Check your Cleanup key’s permissions for chat completions."
                     } else {
@@ -151,8 +154,10 @@ public final class DictationController {
                     }
                 }
                 guard presentation.requestID == id, !Task.isCancelled else { return }
+                if let failure { log.record(.cleanupFailed, AppLogFields(code: failure)) }
+                else { log.record(.cleanupCompleted, AppLogFields(durationMs: Self.milliseconds(since: started))) }
             }
-            let store = settings.flatMap { $0.saveTranscripts ? TranscriptStore($0.transcriptsDir) : nil }
+            let store = settings.flatMap { $0.saveTranscripts ? TranscriptStore($0.transcriptsDir, log: log) : nil }
             presentation.complete(requestID: id, text: text, cleaned: cleaned, note: note, store: store)
         } catch { fail(error, id: id) }
     }

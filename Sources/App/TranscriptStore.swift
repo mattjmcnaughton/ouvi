@@ -2,8 +2,11 @@ import Foundation
 
 struct TranscriptStore {
     let folder: URL
+    /// Records that a file was saved or deleted; never its text, name or folder.
+    private let log: AppLog
 
-    init(_ path: String, environment: [String: String] = ProcessInfo.processInfo.environment) {
+    init(_ path: String, environment: [String: String] = ProcessInfo.processInfo.environment, log: AppLog = .inert) {
+        self.log = log
         if path.isEmpty {
             let root = environment["XDG_STATE_HOME"].flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil }
                 ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/state")
@@ -33,6 +36,14 @@ struct TranscriptStore {
 
     func save(_ text: String) throws {
         guard !text.allSatisfy(\.isWhitespace) else { return }
+        do { try write(text) } catch {
+            log.record(.transcriptSaveFailed)
+            throw error
+        }
+        log.record(.transcriptSaved)
+    }
+
+    private func write(_ text: String) throws {
         guard text.utf8.count <= 1 << 20 else { throw POSIXError(.EFBIG) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
@@ -95,9 +106,12 @@ struct TranscriptStore {
     func delete(_ entries: [Entry]) throws {
         let dir = try directory()
         defer { close(dir) }
+        var deleted = 0
+        defer { if deleted > 0 { log.record(.transcriptsDeleted, AppLogFields(count: deleted)) } }
         for entry in entries {
             guard inspect(entry.id, in: dir)?.st_ino == entry.inode, unlinkat(dir, entry.id, 0) == 0
             else { throw POSIXError(.EIO) }
+            deleted += 1
         }
     }
 }

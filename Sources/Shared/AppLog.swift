@@ -25,6 +25,15 @@ public enum AppEvent: String, CaseIterable, Sendable {
     case reviewCopied = "review_copied"
     case reviewCopyFailed = "review_copy_failed"
     case reviewDismissed = "review_dismissed"
+    /// `duration_ms` of the cleanup request. Never the text, the reply or the address.
+    case cleanupCompleted = "cleanup_completed"
+    /// `code`: the helper's stable code.
+    case cleanupFailed = "cleanup_failed"
+    /// Never the text, the file name or the folder.
+    case transcriptSaved = "transcript_saved"
+    case transcriptSaveFailed = "transcript_save_failed"
+    /// `count`: files deleted.
+    case transcriptsDeleted = "transcripts_deleted"
     case panelShown = "panel_shown"
     case panelHidden = "panel_hidden"
     /// `mode`: `enabled` or `disabled`.
@@ -42,8 +51,8 @@ public enum AppEvent: String, CaseIterable, Sendable {
 
     var level: String {
         switch self {
-        case .shortcutRegistrationFailed, .dictationFailed, .reviewCopyFailed, .loginItemFailed,
-             .settingsSaveFailed, .apiKeyChangeFailed: return "warning"
+        case .shortcutRegistrationFailed, .dictationFailed, .reviewCopyFailed, .cleanupFailed,
+             .transcriptSaveFailed, .loginItemFailed, .settingsSaveFailed, .apiKeyChangeFailed: return "warning"
         default: return "info"
         }
     }

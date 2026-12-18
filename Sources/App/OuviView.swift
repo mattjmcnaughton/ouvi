@@ -93,7 +93,7 @@ public struct OuviView: View {
         VStack(spacing: 16) {
             if preferences.showingSettings && idle {
                 SettingsView(preferences: preferences, loginItem: loginItem, revealLogs: revealLogs,
-                             heightLimit: pageHeightLimit, chooseFolder: chooseFolder, copy: copy)
+                             heightLimit: pageHeightLimit, chooseFolder: chooseFolder, copy: copy, log: log)
             } else {
                 header
                 switch presentation.stage {
