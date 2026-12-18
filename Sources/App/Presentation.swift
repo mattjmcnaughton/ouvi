@@ -3,10 +3,10 @@ import Combine
 
 public enum DemoIssue: String, CaseIterable {
     case microphonePermission, microphoneUnavailable, configuration, workerFailed, resultTooLarge
-    case externalKey, externalUnreachable, externalFailed
+    case externalKey, externalUnreachable, externalFailed, onDeviceModel
 
     public var settingsFix: Bool {
-        [.configuration, .externalKey, .externalUnreachable, .externalFailed].contains(self)
+        [.configuration, .externalKey, .externalUnreachable, .externalFailed, .onDeviceModel].contains(self)
     }
 
     public var title: String {
@@ -19,6 +19,7 @@ public enum DemoIssue: String, CaseIterable {
         case .externalKey: return "Check your API key"
         case .externalUnreachable: return "Can’t reach the provider"
         case .externalFailed: return "Couldn’t transcribe audio"
+        case .onDeviceModel: return "On-device model not ready"
         }
     }
 
@@ -32,6 +33,7 @@ public enum DemoIssue: String, CaseIterable {
         case .externalKey: return "ouvi couldn’t use your provider’s key. Add or replace it in Settings, then record again."
         case .externalUnreachable: return "Check your connection and the provider address, then record again."
         case .externalFailed: return "Check the model and streaming options for your provider, then record again."
+        case .onDeviceModel: return "Download Apple’s speech model in Settings, or choose another provider."
         }
     }
 }

@@ -163,6 +163,7 @@ final class DictationTests: XCTestCase {
             (BackendFailure(code: "external_failed"), .externalFailed),
             (BackendFailure(code: "result_too_large"), .resultTooLarge),
             (BackendFailure(code: "invalid_audio"), .microphoneUnavailable),
+            (BackendFailure(code: "on_device_model_missing"), .onDeviceModel),
             (BackendFailure(code: "unexpected_synthetic_code"), .workerFailed),
         ]
         for (failure, issue) in failures {

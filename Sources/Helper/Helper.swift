@@ -32,6 +32,7 @@ enum Helper {
         case ["stream"]:
             guard let settings = try? store.load(), settings.useStreaming,
                   try FileHandle.standardInput.readData(ofLength: 32) == settings.fingerprint() else { throw Failure("configuration") }
+            if settings.onDevice { return try printJSON(try await OnDevice.stream(vocabulary: settings.vocabulary, frame: readFrame)) }
             let key = try store.credential(settings.provider).read(baseURL: settings.baseUrl)
             guard settings.provider == "custom" || key != nil else { throw Failure("credential_unavailable") }
             try printJSON(try await stream(settings, key: key))
@@ -40,20 +41,25 @@ enum Helper {
                 let path: String, exists: Bool, settings: StoredSettings?, logsDir: String
                 let apiKeys: [String: Bool]
                 let presets = StoredSettings.presets
+                let onDevice: String
             }
             let keys = Dictionary(uniqueKeysWithValues: Credential.providers.map { ($0, store.credential($0).saved) })
             try printJSON(Shown(path: store.file.path, exists: store.exists, settings: try? store.load(),
-                                logsDir: store.state.appendingPathComponent("logs").path, apiKeys: keys))
+                                logsDir: store.state.appendingPathComponent("logs").path, apiKeys: keys,
+                                onDevice: await OnDevice.status()))
         case ["settings", "set"], ["settings", "set", "--replace"]:
             do { try store.save(input(limit: 1 << 20), replace: args.last == "--replace") }
             catch let error as Failure { throw error }
             catch { throw Failure("config_write_failed") }
         case ["uninstall", "--yes"]: try store.uninstall()
+        case ["on-device", "status"]: print(await OnDevice.status())
+        case ["on-device", "install"]: try await OnDevice.install()
         case ["--help"], []:
             print("""
             ouvi transcribe FILE.wav  (uploads to the saved external provider)
             ouvi settings show | settings set [--replace]  (JSON on stdin)
             ouvi key set|remove openai|openrouter|custom  (key on stdin)
+            ouvi on-device status|install  (Apple's on-device model, macOS 26 and later)
             ouvi uninstall --yes  (deletes this profile's settings, logs and keys)
             """)
         default:
@@ -78,6 +84,13 @@ enum Helper {
                 let data = try input(limit: maxPCM + 36)
                 guard try data.prefix(32) == settings.fingerprint() else { throw Failure("configuration") }
                 if args == ["check"] {
+                    if settings.onDevice {
+                        switch await OnDevice.status() {
+                        case "installed": return
+                        case "not_installed": throw Failure("on_device_model_missing")
+                        default: throw Failure("on_device_unavailable")
+                        }
+                    }
                     guard settings.provider == "custom" || store.credential(settings.provider).saved else {
                         throw Failure("credential_unavailable")
                     }
@@ -87,6 +100,11 @@ enum Helper {
                       data.withUnsafeBytes({ $0.loadUnaligned(fromByteOffset: 32, as: UInt32.self) }) == data.count - 36
                 else { throw Failure("invalid_audio") }
                 pcm = data.dropFirst(36)
+            }
+            if settings.onDevice {
+                let text = try await OnDevice.transcribe(pcm, vocabulary: settings.vocabulary)
+                if cli { if !text.isEmpty { print(text) } } else { try printJSON(text) }
+                return
             }
             let key = try store.credential(settings.provider).read(baseURL: settings.baseUrl)
             guard settings.provider == "custom" || key != nil else { throw Failure("credential_unavailable") }

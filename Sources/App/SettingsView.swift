@@ -221,14 +221,23 @@ struct SettingsView: View {
                 .background(.background, in: RoundedRectangle(cornerRadius: 9))
                 .accessibilityLabel("Vocabulary, one term per line")
         }
-        if draft.provider == "openrouter" && draft.useStreaming {
+        if draft.provider == "apple" {
+            Text("The on-device model uses these terms as hints. They stay on this Mac.").font(.callout).foregroundStyle(.secondary)
+        } else if draft.provider == "openrouter" && draft.useStreaming {
             Text("OpenRouter streaming doesn’t send vocabulary.").font(.callout).foregroundStyle(.secondary)
         } else {
             vocabularyControl(preferences.presets[draft.provider])
         }
     }
 
-    private static let providers = [("openai", "OpenAI"), ("openrouter", "OpenRouter"), ("custom", "Custom")]
+    private static let cloudProviders = [("openai", "OpenAI"), ("openrouter", "OpenRouter"), ("custom", "Custom")]
+
+    /// On this Mac appears only where this Mac has Apple's SpeechTranscriber
+    /// (macOS 26 or later, and a model for the user's language).
+    private var providers: [(String, String)] {
+        let local = ["installed", "not_installed"].contains(preferences.onDevice) || draft.provider == "apple"
+        return Self.cloudProviders + (local ? [("apple", "On this Mac")] : [])
+    }
 
     @ViewBuilder private var providerSettings: some View {
         let preset = preferences.presets[draft.provider]
@@ -236,7 +245,7 @@ struct SettingsView: View {
             Text("Provider").frame(width: 62, alignment: .leading)
             Spacer()
             Picker("Provider", selection: Binding(get: { draft.provider }, set: { draft.choose(provider: $0) })) {
-                ForEach(Self.providers, id: \.0) { Text($0.1).tag($0.0) }
+                ForEach(providers, id: \.0) { Text($0.1).tag($0.0) }
             }.labelsHidden()
         }
         .onChange(of: draft.provider) { enteringKey = false; newKey = "" }
@@ -245,15 +254,21 @@ struct SettingsView: View {
                 .textFieldStyle(.roundedBorder).font(.system(size: 12, design: .monospaced))
                 .autocorrectionDisabled().accessibilityLabel("Base URL")
         }
-        externalModel(draft.provider == "custom" ? nil : preset)
-        Divider()
-        if draft.provider == "custom" && (preferences.settings?.baseUrl == nil || draft.baseURL != preferences.settings?.baseUrl) {
-            Text("Save the address before adding a key. A key for another address must be removed or replaced.")
-                .font(.callout).fixedSize(horizontal: false, vertical: true)
+        if draft.provider == "apple" {
+            onDeviceModel
         } else {
-            apiKey
+            externalModel(draft.provider == "custom" ? nil : preset)
         }
         Divider()
+        if draft.provider != "apple" {
+            if draft.provider == "custom" && (preferences.settings?.baseUrl == nil || draft.baseURL != preferences.settings?.baseUrl) {
+                Text("Save the address before adding a key. A key for another address must be removed or replaced.")
+                    .font(.callout).fixedSize(horizontal: false, vertical: true)
+            } else {
+                apiKey
+            }
+            Divider()
+        }
         streaming
             .onChange(of: [draft.provider, draft.externalModel, draft.baseURL]) {
                 guard draft.stored != preferences.settings else { return }
@@ -261,6 +276,41 @@ struct SettingsView: View {
                 checkedModel = nil
                 checkStatus = ""
             }
+        if draft.provider == "apple" {
+            Label("Audio and text stay on this Mac.", systemImage: "lock")
+                .font(.callout).foregroundStyle(.secondary)
+        } else {
+            cloudDestination(preset)
+        }
+    }
+
+    /// Apple's speech model: whether it is downloaded, and a button to get it.
+    @ViewBuilder private var onDeviceModel: some View {
+        HStack(spacing: 8) {
+            Text("Model").frame(width: 62, alignment: .leading)
+            switch preferences.onDevice {
+            case "installed": Label("Apple speech model ready", systemImage: "checkmark.circle").foregroundStyle(.secondary)
+            case "not_installed": Text("Not downloaded").foregroundStyle(.secondary)
+            default: Text("Not available on this Mac").foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            if let progress = preferences.onDeviceProgress {
+                ProgressView(value: progress).frame(width: 90)
+            } else if preferences.onDevice == "not_installed" {
+                Button("Download") { preferences.installOnDevice() }.controlSize(.small)
+            }
+        }.font(.callout)
+        if preferences.onDevice == "not_installed" && preferences.onDeviceProgress == nil {
+            Text("macOS downloads the model from Apple once. After that, dictation works offline.")
+                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        if preferences.onDeviceFailure != nil {
+            Text("The download didn’t finish. Check your connection and try again.")
+                .font(.system(size: 11)).foregroundStyle(.orange)
+        }
+    }
+
+    @ViewBuilder private func cloudDestination(_ preset: ProviderPreset?) -> some View {
         let destination = preset?.baseUrl ?? (draft.baseURL.isEmpty ? "your custom endpoint" : draft.baseURL)
         Label(draft.useStreaming ? "Audio streams to \(destination) as you speak." : "Audio goes to \(destination) when you stop.", systemImage: "cloud")
             .font(.callout).foregroundStyle(.secondary).lineLimit(3).truncationMode(.middle).help(destination)
@@ -279,9 +329,11 @@ struct SettingsView: View {
         let discover = settings.provider == "openrouter" && settings.presetStreaming == nil
         let available = settings.presetStreaming ?? (!discover || checkedModel == settings.model)
         return VStack(alignment: .leading, spacing: 5) {
-            Toggle(isOn: $draft.useStreaming) { HStack { Text("Stream audio"); Spacer() } }.toggleStyle(.switch).font(.body)
+            Toggle(isOn: $draft.useStreaming) { HStack { Text(settings.onDevice ? "Show text as you speak" : "Stream audio"); Spacer() } }.toggleStyle(.switch).font(.body)
                 .disabled(!available && !draft.useStreaming)
-            if draft.useStreaming {
+            if settings.onDevice {
+                EmptyView()
+            } else if draft.useStreaming {
                 Text("Cancel can’t take back audio already sent.").foregroundStyle(.secondary)
                 if settings.provider == "openrouter" { Text("Scribe streams without vocabulary hints.") }
             } else if settings.streamOnly {

@@ -158,6 +158,12 @@ public final class Preferences: ObservableObject {
     /// Whether an API key is saved for each provider; never the key itself.
     @Published public private(set) var apiKeys: [String: Bool] = [:]
     @Published public private(set) var presets: [String: ProviderPreset] = [:]
+    /// Apple's on-device model (`ouvi on-device status`): nil from an older
+    /// helper, else `unsupported_os`, `unavailable`, `not_installed` or `installed`.
+    @Published public private(set) var onDevice: String?
+    /// Download progress from 0 to 1 while installing, and the last failure.
+    @Published public private(set) var onDeviceProgress: Double?
+    @Published public private(set) var onDeviceFailure: String?
     /// A key being saved or removed, and the last such failure's code.
     @Published public private(set) var changingKey = false
     @Published public private(set) var keyFailure: String?
@@ -198,6 +204,7 @@ public final class Preferences: ObservableObject {
             let logsDir: String?
             let apiKeys: [String: Bool]?
             let presets: [String: ProviderPreset]?
+            let onDevice: String?
         }
         let output = Collected()
         let exit = await run(["settings", "show"], nil) { output.append($0) }
@@ -213,6 +220,7 @@ public final class Preferences: ObservableObject {
         settings = shown.settings
         apiKeys = shown.apiKeys ?? [:]
         presets = shown.presets ?? [:]
+        onDevice = shown.onDevice
         settingsRevision += 1
     }
 
@@ -242,6 +250,26 @@ public final class Preferences: ObservableObject {
             // Only the key status: the settings file did not change, and a new
             // revision would discard unsaved edits, such as choosing External API.
             await readSettings(keysOnly: true)
+        }
+    }
+
+    /// Asks macOS to download Apple's speech model for the user's language.
+    /// Only on request: on-device transcription itself never downloads.
+    public func installOnDevice() {
+        guard let run, onDeviceProgress == nil else { return }
+        onDeviceProgress = 0
+        onDeviceFailure = nil
+        Task {
+            let exit = await run(["on-device", "install"], nil) { line in
+                guard line.hasPrefix("~"), let value = Double(line.dropFirst()) else { return }
+                Task { @MainActor in if self.onDeviceProgress != nil { self.onDeviceProgress = value } }
+            }
+            onDeviceProgress = nil
+            if exit.status != 0 { onDeviceFailure = exit.error ?? "on_device_install_failed" }
+            let status = Collected()
+            if await run(["on-device", "status"], nil, { status.append($0) }).status == 0 {
+                onDevice = status.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
         }
     }
 

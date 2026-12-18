@@ -18,6 +18,7 @@ struct BackendFailure: Error, Equatable {
         case "credential_unavailable", "external_unauthorized": return .externalKey
         case "external_unreachable": return .externalUnreachable
         case "external_rejected", "external_failed": return .externalFailed
+        case "on_device_model_missing", "on_device_unavailable": return .onDeviceModel
         default: return .workerFailed
         }
     }

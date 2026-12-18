@@ -114,6 +114,10 @@ def smoke(root, server):
     save(b"config_invalid: streaming", provider="openrouter", external_model=None, base_url=None, use_streaming=True)
     save(b"config_invalid: streaming", provider="openai", external_model="gpt-live-transcribe", base_url=None)
     save(b"config_invalid: vocabulary", vocabulary=["bad\nterm"])
+    save(b"config_invalid: provider or base URL", provider="apple")
+    save(b"config_invalid: provider or base URL", provider="apple", base_url=None)
+    save(provider="apple", base_url=None, external_model=None, use_streaming=True)
+    assert run(helper, "on-device", "status").strip() in (b"unsupported_os", b"unavailable", b"not_installed", b"installed")
     save()
     config = root / "config/ouvi/config.json"
     assert config.stat().st_mode & 0o777 == 0o600

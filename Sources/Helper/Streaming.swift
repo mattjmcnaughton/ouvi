@@ -41,7 +41,7 @@ func streamingModels(key: String) async throws -> [String] {
     }.map(\.id)
 }
 
-private func readFrame() throws -> Data {
+func readFrame() throws -> Data {
     let input = FileHandle.standardInput
     let header = input.readData(ofLength: 4)
     guard header.count == 4 else { throw Failure("invalid_audio") }

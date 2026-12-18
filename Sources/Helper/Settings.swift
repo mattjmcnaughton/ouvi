@@ -70,7 +70,9 @@ struct Settings {
         guard value.useStreaming ? value.presetStreaming != false : !value.streamOnly else {
             throw Failure("config_invalid: streaming")
         }
-        _ = try value.endpoint()
+        if value.onDevice {
+            guard value.baseUrl == nil, value.externalModel == nil else { throw Failure("config_invalid: provider or base URL") }
+        } else { _ = try value.endpoint() }
         return value
     }
 

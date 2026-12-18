@@ -18,7 +18,10 @@ extension StoredSettings {
         ])
     ]
 
-    var model: String { externalModel ?? Self.presets[provider]?.model ?? "" }
+    var model: String { provider == "apple" ? "speech-transcriber" : externalModel ?? Self.presets[provider]?.model ?? "" }
+
+    /// Apple's SpeechTranscriber on this Mac: no key, no network.
+    var onDevice: Bool { provider == "apple" }
 
     var streamOnly: Bool {
         (provider == "openai" && model == "gpt-live-transcribe") ||
