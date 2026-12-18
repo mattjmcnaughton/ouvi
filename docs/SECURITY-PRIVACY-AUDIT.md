@@ -61,6 +61,8 @@ it before uploading, streaming or cleaning. Editing Cleanup mid-recording
 can't redirect that recording. Cancel invalidates the review session before
 interrupting the helper. It can't recall content already sent. If cleanup
 fails, the original remains available; no other model is tried by ouvi.
+A reply much longer than the dictation counts as a failed cleanup, since it
+is likely an answer to the dictation and not an edit of it.
 The two services can retain content independently. An editing prompt can't
 guarantee fidelity, so compare versions before copying.
 
@@ -99,9 +101,9 @@ network when you use it as described above.
 | --- | --- | --- |
 | Settings | `~/.config/ouvi/config.json` (or under `$XDG_CONFIG_HOME`) | Providers, models, endpoints, transcript folder, vocabulary, shortcuts, editor mode, and switches. **No API keys.** The helper checks owner and modes (`0700` directory, `0600` file). |
 | API keys | Login Keychain, `com.mattjmcnaughton.ouvi.api-key` and profile/provider-specific services under that prefix | Keys are scoped by config directory, provider and address. The preset and its exact default URL share a key. Overrides use a hash of the address and the helper also checks the binding inside the item. Switching addresses leaves old keys available at their original addresses until removed or uninstalled. |
-| Logs | `~/.local/state/ouvi/logs/app.log` (or under `$XDG_STATE_HOME`) | One line per event with a fixed name, such as `recording_started` or `review_copied`, plus a time, durations, byte counts, and error codes. **Never audio, transcripts, vocabulary, keys, provider replies, or file paths.** Readable only by you. Past 1 MB, the log rotates to `app.log.1`, so there are at most two files. |
+| Logs | `~/.local/state/ouvi/logs/app.log` (or under `$XDG_STATE_HOME`) | One line per event with a fixed name, such as `recording_started`, `cleanup_completed`, or `transcript_saved`, plus a time, durations, byte and file counts, and error codes. **Never audio, transcripts, vocabulary, keys, provider replies, endpoint addresses, or file names and paths.** Readable only by you. Past 1 MB, the log rotates to `app.log.1`, so there are at most two files. |
 | Audio and unsaved review drafts | Memory | The app drops both draft versions on dismissal. The CLI never adds history. |
-| Opt-in history | `$XDG_STATE_HOME/ouvi/transcripts` (normally `~/.local/state/ouvi/transcripts`) or your chosen location | Each successful review Copy or Cut saves the exported text only, skipping blank text. One timestamped plain text file (`0600`) in an owner-only folder (`0700`). |
+| Opt-in history | `$XDG_STATE_HOME/ouvi/transcripts` (normally `~/.local/state/ouvi/transcripts`) or your chosen location | Each successful review Copy or Cut saves the exported text only, skipping blank text and a repeat of the text just saved. One timestamped plain text file (`0600`) in an owner-only folder (`0700`). |
 
 The app writes history itself. The folder picker uses a dedicated subfolder
 and refuses a non-private folder rather than changing existing permissions.
@@ -112,7 +114,8 @@ available. No expiry runs. Files are not encrypted by ouvi. Other processes
 running as you may read them. A chosen folder can sync, Spotlight may index
 files and Time Machine may retain copies after deletion.
 
-The logs do show when and how long you dictated, and which errors you hit.
+The logs do show when and how long you dictated, when cleanup ran, when a
+transcript was saved or deleted, and which errors you hit.
 
 Keys reach the helper through a pipe, never through command-line arguments,
 so they don't appear in process lists.

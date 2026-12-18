@@ -65,7 +65,7 @@ Both start **off**. You can use either without the other.
 
 - In **Settings › Cleanup**, enable **Transcript post-processing** and choose the provider, endpoint and model independently of Speech. The default is `gpt-4.1-mini` on OpenAI or `openai/gpt-4.1-mini` on OpenRouter. Save, then add a key with chat completions access. The same provider at the same address shares a key across both tabs.
 - After Stop, the model removes fillers and corrects punctuation and spoken numbers. Live previews stay raw. Review **Cleaned** and **Original** before copying: models can change meaning. Each version keeps your edits until dismissal. If cleanup fails, you still get the original.
-- In **Settings › General**, enable **Save transcripts to disk**. Each successful Copy or Cut in review saves exactly what you copied, including edits or just the selection. Dismissing without copying saves nothing. **Browse transcripts…** works even with saving off. Read, copy, reveal in Finder or delete individual files, or confirm **Delete all** for the listed files. Copying from history doesn't create another file.
+- In **Settings › General**, enable **Save transcripts to disk**. Each successful Copy or Cut in review saves exactly what you copied, including edits or just the selection. Dismissing without copying saves nothing. **Browse transcripts…** works even with saving off. Read, copy, reveal in Finder or delete individual files, or confirm **Delete all** for the listed files. Copying the same text twice in a row, or copying from history, doesn't create another file.
 
 ## Privacy
 
@@ -75,7 +75,7 @@ Both start **off**. You can use either without the other.
 - Recordings stay in memory and are never written to disk.
 - A short-lived helper inside the app (`Contents/Helpers/ouvi`) does all networking and Keychain access, so the menu bar app itself never talks to the network.
 - Vocabulary hints are sent only to Speech if you turn on **Send vocabulary to provider** in Settings › Writing.
-- Settings live in `~/.config/ouvi/config.json` and logs in `~/.local/state/ouvi/logs/`. Logs record fixed event names, durations, and sizes, never audio or transcripts.
+- Settings live in `~/.config/ouvi/config.json` and logs in `~/.local/state/ouvi/logs/`. Logs record fixed event names, durations, and sizes, never audio, transcripts, file names, or endpoint addresses.
 
 For the full picture, including how to check these claims yourself, see the [security and privacy audit](docs/SECURITY-PRIVACY-AUDIT.md).
 

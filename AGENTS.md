@@ -18,15 +18,29 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
 - `Sources/Helper/` builds `Contents/Helpers/ouvi`: a short-lived executable
   that owns all provider networking (OpenAI, OpenRouter, or a custom
   OpenAI-compatible URL over HTTPS or loopback HTTP; optional streaming
-  WebSockets), config validation (`~/.config/ouvi/config.json`, `0600` in a
-  `0700` directory, honoring `XDG_CONFIG_HOME`), Keychain access
-  (`com.mattjmcnaughton.ouvi.api-key`, scoped per config directory and bound to
-  the custom base URL), and the `transcribe`, `settings`, `key`, and
-  `uninstall --yes` commands.
+  WebSockets; an optional endpoint override for the OpenAI and OpenRouter
+  presets; opt-in transcript cleanup through `chat/completions`, with its own
+  provider, endpoint, and model), config validation
+  (`~/.config/ouvi/config.json`, `0600` in a `0700` directory, honoring
+  `XDG_CONFIG_HOME`), Keychain access (`com.mattjmcnaughton.ouvi.api-key`,
+  scoped per config directory and bound to its address: a preset's default
+  address keeps the original item, and each override gets its own item under
+  `com.mattjmcnaughton.ouvi.api-key.<provider>:<profile>`), and the
+  `transcribe`, `postprocess`, `settings`, `key`, and `uninstall --yes`
+  commands. A missing or unreadable key fails closed with
+  `credential_unavailable`; only a Custom address with no key saved at all may
+  send a request without one.
 - `Sources/App/` and `Sources/MenuBar/` build `Contents/MacOS/ouvi`: the menu
   bar popover, nonactivating shortcut panel, microphone capture, review editor
   (Standard and bounded Vim modes writing only through `LocalClipboard` with
   `currentHostOnly`), settings UI, and login item (`SMAppService.mainApp`).
+  With saving on, `TranscriptStore` writes the text of each review Copy or Cut
+  to its own `0600` file in a `0700` folder (`$XDG_STATE_HOME/ouvi/transcripts`
+  by default) and `TranscriptsView` browses and deletes them. The store lists
+  and deletes only files it named (`ouvi-<time>-<UUID>.txt`), refuses a folder
+  that is not private to the user instead of changing its permissions, and the
+  folder picker uses an `ouvi-transcripts` folder inside the one chosen. The
+  helper never reads or writes transcripts.
   `--synthetic-demo` enables synthetic demo controls; normal launch never falls
   back to fake results.
 - `Sources/Shared/` compiles into both binaries (`Contract.swift`,
@@ -112,7 +126,9 @@ app's module, so they import nothing from ouvi and reach internal types
 directly. They cover the review editor, shortcut parsing, dictation
 cancellation and late-result races (through controlled `DictationRequest` and
 `NativeCapture` substitutes), capture conversion, presentation state,
-preferences against a scripted helper, and logs. They need Xcode, not only the
+preferences against a scripted helper, logs, the cleanup stage (cancellation,
+denial, and its log events), and the transcript store (what Copy saves, private
+modes, and deleting only its own files). They need Xcode, not only the
 Command Line Tools, and touch no Keychain, microphone or network.
 
 `Tests/smoke.py` requires an unlocked macOS Keychain; in headless or CI runs,
@@ -122,8 +138,10 @@ the bundle signature and system-only linkage (`otool -L`), compiles
 save/read/remove and base-URL binding, loopback HTTP upload
 (`Tests/fake_provider.py` and `Tests/fixtures/speech.wav`), loopback WebSocket
 streaming, cancellation and mid-recording settings-change guards, error codes
-without leaking provider bodies, and `uninstall --yes`, then re-verifies the
-seal.
+without leaking provider bodies, endpoint overrides with a key per address,
+`postprocess` against the fake provider's chat route, and `uninstall --yes`
+(which removes the default transcripts folder and every saved key but leaves a
+folder the user chose), then re-verifies the seal.
 
 Linux static checks are not native build, render, interaction, or physical-Mac
 acceptance evidence. Hosted macOS CI runs verify compilation, unit tests and
