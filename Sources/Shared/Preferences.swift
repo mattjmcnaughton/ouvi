@@ -204,6 +204,10 @@ public final class Preferences: ObservableObject {
     /// Whether an API key is saved for each provider; never the key itself.
     @Published public private(set) var apiKeys: [String: Bool] = [:]
     @Published private(set) var cleanupKey = false
+    /// The saved Speech and Cleanup addresses' key: `saved`, `none` (Custom
+    /// chose No key), `optional` (Custom, no key needed) or `required`.
+    @Published private(set) var keyStatus: String?
+    @Published private(set) var cleanupKeyStatus: String?
     @Published public private(set) var presets: [String: ProviderPreset] = [:]
     /// A key being saved or removed, and the last such failure's code.
     @Published public private(set) var changingKey = false
@@ -251,6 +255,8 @@ public final class Preferences: ObservableObject {
             let logsDir: String?
             let apiKeys: [String: Bool]?
             let cleanupKey: Bool?
+            let keyStatus: String?
+            let cleanupKeyStatus: String?
             let presets: [String: ProviderPreset]?
         }
         let output = Collected()
@@ -261,6 +267,8 @@ public final class Preferences: ObservableObject {
               let shown = try? decoder.decode(Shown.self, from: data) else { return }
         cleanupKey = shown.cleanupKey ?? false
         apiKeys = shown.apiKeys ?? [:]
+        keyStatus = shown.keyStatus
+        cleanupKeyStatus = shown.cleanupKeyStatus
         if keysOnly { return }
         settingsPath = shown.path
         settingsExist = shown.exists
@@ -279,6 +287,11 @@ public final class Preferences: ObservableObject {
 
     public func removeKey(provider: String, cleanup: Bool = false) {
         changeKey(["key", "remove", provider], cleanup: cleanup, input: Data(), event: .apiKeyRemoved)
+    }
+
+    /// The saved Custom address takes no key, so it never borrows another's.
+    public func useNoKey(cleanup: Bool = false) {
+        changeKey(["key", "none", "custom"], cleanup: cleanup, input: Data(), event: .noKeyChosen)
     }
 
     private func changeKey(_ arguments: [String], cleanup: Bool, input: Data, event: AppEvent) {

@@ -177,7 +177,29 @@ def smoke(root, server):
         assert run(helper, "transcribe", wav) == b"Fixture.\n"
         assert server.requests[-1]["headers"]["authorization"] == "Bearer fixture-only-token"
         assert server.requests[-1]["fields"]["prompt"] == b"Vocabulary: Ouvi, Test."
-        save(base_url=server.base_url + "/other")
+        other = server.base_url + "/other"
+        save(base_url=other)
+        run(helper, "transcribe", wav, error=b"credential_unavailable")
+        # No key is chosen per Custom address; the keyed address keeps its key.
+        run(helper, "key", "none", "openai", error=b"invalid_command")
+        run(helper, "key", "none", "custom")
+        shown = json.loads(run(helper, "settings", "show"))
+        assert shown["key_status"] == "none" and not shown["api_keys"]["custom"]
+        assert run(probe, helper, "send") == b"Fixture.\n"
+        assert server.requests[-1]["path"] == "/v1/other/audio/transcriptions"
+        assert "authorization" not in server.requests[-1]["headers"]
+        save(base_url=server.base_url + "/third")
+        assert json.loads(run(helper, "settings", "show"))["key_status"] == "required"
+        before = len(server.requests)
+        run(helper, "transcribe", wav, error=b"credential_unavailable")
+        # The app refuses before recording, not after.
+        assert subprocess.run([probe, helper, "send"], env=env, capture_output=True, timeout=10).returncode != 0
+        assert len(server.requests) == before
+        save()
+        assert run(helper, "transcribe", wav) == b"Fixture.\n"
+        assert server.requests[-1]["headers"]["authorization"] == "Bearer fixture-only-token"
+        save(base_url=other)
+        run(helper, "key", "remove", "custom")
         run(helper, "transcribe", wav, error=b"credential_unavailable")
         save(send_vocabulary=True)
         server.reply = {"status": 307, "location": server.base_url + "/redirected"}
@@ -274,7 +296,8 @@ def smoke(root, server):
     shown = json.loads(run(helper, "settings", "show"))
     assert not shown["api_keys"]["openai"] and not shown["cleanup_key"]
     save()
-    assert not json.loads(run(helper, "settings", "show"))["api_keys"]["custom"]
+    shown = json.loads(run(helper, "settings", "show"))
+    assert not shown["api_keys"]["custom"] and shown["key_status"] == "optional"
     run(helper, "uninstall", "--yes")
     subprocess.run(verify, check=True)
 

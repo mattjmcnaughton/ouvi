@@ -192,15 +192,16 @@ public struct OuviView: View {
     }
 
     private var needsKey: Bool {
-        guard let provider = preferences.settings?.provider else { return false }
-        return provider != "custom" && preferences.apiKeys[provider] == false
+        preferences.settings != nil && preferences.keyStatus == "required"
     }
 
     @ViewBuilder private var ready: some View {
         SoundRibbon().frame(height: 76).padding(.horizontal, -20).accessibilityHidden(true)
         if needsKey {
             title("Add your API key")
-            caption("Your provider needs a key to transcribe audio. Save it in Keychain from Settings.")
+            caption(preferences.settings?.provider == "custom"
+                    ? "Another Custom address has a key. Add one for this address, or choose No key, in Settings."
+                    : "Your provider needs a key to transcribe audio. Save it in Keychain from Settings.")
             settingsButton
         } else if let settings = preferences.settings {
             VStack(spacing: 8) {

@@ -548,21 +548,27 @@ struct SettingsView: View {
         }
     }
 
+    private static let keyLabels = ["saved": "Saved", "none": "No key", "optional": "Optional", "required": "Required"]
+
     /// Only whether a key is saved; Replace and Remove apply at once, through
     /// the helper, into the macOS Keychain.
     @ViewBuilder private func apiKey(provider: String, cleanup: Bool) -> some View {
-        let saved = cleanup ? preferences.cleanupKey : preferences.apiKeys[provider] == true
+        let status = (cleanup ? preferences.cleanupKeyStatus : preferences.keyStatus) ?? "required"
+        let saved = status == "saved"
         HStack(spacing: 8) {
             Text("API key").fixedSize()
-            Label(saved ? "Saved" : (provider == "custom" ? "Optional" : "Required"), systemImage: saved ? "key.fill" : "key")
+            Label(Self.keyLabels[status] ?? "Required", systemImage: saved ? "key.fill" : status == "none" ? "key.slash" : "key")
                 .font(.system(size: 12, weight: .medium)).lineLimit(1).fixedSize()
                 .foregroundStyle(.secondary)
-                .accessibilityLabel(saved ? "API key saved in Keychain" : "API key not set")
+                .accessibilityLabel(saved ? "API key saved in Keychain" : status == "none" ? "No key for this address" : "API key not set")
             Spacer(minLength: 0)
             if !enteringKey {
                 Button(saved ? "Replace…" : "Add…") { enteringKey = true }.controlSize(.small).fixedSize()
-                if saved {
+                if saved || status == "none" {
                     Button("Remove") { preferences.removeKey(provider: provider, cleanup: cleanup) }.controlSize(.small).fixedSize()
+                } else if provider == "custom" {
+                    Button("No key") { preferences.useNoKey(cleanup: cleanup) }.controlSize(.small).fixedSize()
+                        .help("This address takes no key. Other Custom addresses keep their own.")
                 }
             }
         }

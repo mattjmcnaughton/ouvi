@@ -130,43 +130,69 @@ struct Credential {
         return query
     }
 
-    var saved: Bool {
-        if destination.provider == "custom" { return (try? read()) != nil }
-        return SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess
+    var saved: Bool { status == "saved" }
+
+    /// `saved`, `none` (Custom chose No key for this address), `optional` (Custom
+    /// with nothing saved for any address), or `required`. Never the key itself.
+    var status: String {
+        guard destination.provider == "custom" else {
+            return SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess ? "saved" : "required"
+        }
+        do {
+            guard let secret = try stored() else { return "optional" }
+            return secret.key == nil ? "none" : "saved"
+        } catch { return "required" }
     }
 
     func read() throws -> String? {
-        if let key = try read(query) { return key }
-        if destination.provider == "custom" {
-            if let key = try read(legacy) { return key }
-            // Don't silently turn an authenticated Custom setup into a keyless upload.
-            if SecItemCopyMatching(overrides as CFDictionary, nil) == errSecItemNotFound { return nil }
-        }
+        if let secret = try stored() { return secret.key }
+        if destination.provider == "custom" { return nil }
         throw Failure("credential_unavailable")
     }
 
-    private func read(_ query: [String: Any]) throws -> String? {
+    /// This address's item. Custom with no item here falls back to no key only
+    /// when no Custom address in this profile has a key or a No key choice:
+    /// never silently turn an authenticated Custom setup into a keyless upload.
+    private func stored() throws -> Secret? {
+        if let secret = try read(query) { return secret }
+        guard destination.provider == "custom" else { return nil }
+        if let secret = try read(legacy) { return secret }
+        if SecItemCopyMatching(overrides as CFDictionary, nil) == errSecItemNotFound { return nil }
+        throw Failure("credential_unavailable")
+    }
+
+    private func read(_ query: [String: Any]) throws -> Secret? {
         var request = query
         request[kSecReturnData as String] = true
         var result: CFTypeRef?
         let status = SecItemCopyMatching(request as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess, let bytes = result as? Data,
-              let secret = try? JSONDecoder().decode(Secret.self, from: bytes), secret.baseURL == destination.override
+              let secret = try? JSONDecoder().decode(Secret.self, from: bytes), secret.baseURL == destination.override,
+              secret.key != nil || destination.provider == "custom"
         else { throw Failure("credential_unavailable") }
-        return secret.key
+        return secret
     }
 
     // A custom provider changing address must never inherit the former key.
+    // A nil key records an explicit No key for this one Custom address.
     private struct Secret: Codable {
-        let key: String
+        let key: String?
         let baseURL: String?
     }
 
-    func save(_ input: Data) throws {
-        let key = String(decoding: input, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (1...4096).contains(key.utf8.count), key.utf8.allSatisfy({ (33...126).contains($0) })
-        else { throw Failure("api_key_invalid") }
+    /// Saves a key, or with nil input, No key for this Custom address.
+    func save(_ input: Data?) throws {
+        var key: String?
+        if let input {
+            key = String(decoding: input, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let key, (1...4096).contains(key.utf8.count), key.utf8.allSatisfy({ (33...126).contains($0) })
+            else { throw Failure("api_key_invalid") }
+        } else {
+            guard destination.provider == "custom", destination.override != nil else { throw Failure("invalid_command") }
+            // A pre-upgrade key bound to this address would otherwise linger unused.
+            if (try? read(legacy)) != nil { try remove(legacy) }
+        }
         let value = [kSecValueData as String: try JSONEncoder().encode(Secret(key: key, baseURL: destination.override))]
         var status = SecItemAdd(query.merging(value) { _, new in new } as CFDictionary, nil)
         if status == errSecDuplicateItem { status = SecItemUpdate(query as CFDictionary, value as CFDictionary) }

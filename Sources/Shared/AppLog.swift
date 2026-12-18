@@ -51,6 +51,8 @@ public enum AppEvent: String, CaseIterable, Sendable {
     /// Never the key, the provider's reply or which provider.
     case apiKeySaved = "api_key_saved"
     case apiKeyRemoved = "api_key_removed"
+    /// A Custom address set to use no key.
+    case noKeyChosen = "no_key_chosen"
     /// `code`: the helper's stable code.
     case apiKeyChangeFailed = "api_key_change_failed"
 

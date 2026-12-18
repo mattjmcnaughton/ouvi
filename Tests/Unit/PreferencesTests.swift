@@ -20,7 +20,7 @@ private final class ScriptedHelper: @unchecked Sendable {
             switch Array(arguments.prefix(2)) {
             case ["settings", "show"]: line(shown); return HelperExit(status: 0, error: nil)
             case ["settings", "set"]: return set
-            case ["key", "set"], ["key", "remove"]: return key
+            case ["key", "set"], ["key", "remove"], ["key", "none"]: return key
             default: return HelperExit(status: 2, error: "unexpected")
             }
         }
@@ -277,6 +277,25 @@ final class PreferencesTests: XCTestCase {
         XCTAssertFalse(preferences.changingKey)
         XCTAssertEqual(preferences.settingsRevision, revision)
         XCTAssertEqual(preferences.settings?.external, false)
+    }
+
+    /// No key is a choice for the saved Custom address, checked against the
+    /// settings it was made for, and its status comes back from the helper.
+    func testNoKeyIsChosenForTheSavedCustomAddress() async throws {
+        let helper = ScriptedHelper()
+        helper.shown = #"{"path":"/x/config.json","exists":true,"settings":{"editor_mode":"standard","network_isolation":"required","vocabulary":[],"transcription_mode":"external","provider":"custom","base_url":"http://localhost:8000/v1","external_model":"whisper-1","send_vocabulary":false,"postprocess":true,"cleanup_provider":"custom","cleanup_base_url":"https://chat.example/v1","cleanup_model":"edit"},"api_keys":{"openai":false,"openrouter":false,"custom":false},"key_status":"required","cleanup_key_status":"saved"}"#
+        let preferences = Preferences(run: helper.run)
+        preferences.loadSettings()
+        await settle { preferences.settings != nil }
+        XCTAssertEqual(preferences.keyStatus, "required")
+        XCTAssertEqual(preferences.cleanupKeyStatus, "saved")
+        helper.shown = helper.shown.replacingOccurrences(of: #""key_status":"required""#, with: #""key_status":"none""#)
+        preferences.useNoKey()
+        await settle { preferences.keyStatus == "none" }
+        XCTAssertEqual(helper.calls.first { $0.first == "key" }, ["key", "none", "custom", "--checked"])
+        let fingerprint = try XCTUnwrap(preferences.settings).fingerprint()
+        XCTAssertEqual(helper.inputs.last, String(decoding: fingerprint, as: UTF8.self), "only the settings fingerprint")
+        XCTAssertEqual(preferences.cleanupKeyStatus, "saved")
     }
 
     func testWithoutAHelperNothingRuns() {

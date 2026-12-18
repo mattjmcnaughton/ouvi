@@ -51,6 +51,9 @@ enum Helper {
                 let path: String, exists: Bool, settings: StoredSettings?, logsDir: String
                 let apiKeys: [String: Bool]
                 let cleanupKey: Bool
+                /// The saved Speech and Cleanup addresses' `Credential.status`.
+                let keyStatus: String?
+                let cleanupKeyStatus: String?
                 let presets = StoredSettings.presets
             }
             let settings = try? store.load()
@@ -60,7 +63,9 @@ enum Helper {
             })
             try printJSON(Shown(path: store.file.path, exists: store.exists, settings: settings,
                                 logsDir: store.state.appendingPathComponent("logs").path, apiKeys: keys,
-                                cleanupKey: settings.map { store.credential($0.cleanup).saved } ?? false))
+                                cleanupKey: settings.map { store.credential($0.cleanup).saved } ?? false,
+                                keyStatus: settings.map { store.credential($0.speech).status },
+                                cleanupKeyStatus: settings.map { store.credential($0.cleanup).status }))
         case ["settings", "set"], ["settings", "set", "--replace"]:
             do { try store.save(input(limit: 1 << 20), replace: args.last == "--replace") }
             catch let error as Failure { throw error }
@@ -73,6 +78,7 @@ enum Helper {
             ouvi settings show | settings set [--replace]  (JSON on stdin)
             ouvi postprocess  (transcript on stdin; requires Cleanup enabled)
             ouvi key set|remove openai|openrouter|custom [--cleanup]  (key on stdin)
+            ouvi key none custom [--cleanup]  (the saved Custom address takes no key)
             \(transcriptsUsage)
             ouvi uninstall --yes  (deletes settings, logs, default transcripts and keys)
             """)
@@ -93,6 +99,7 @@ enum Helper {
                 _ = try destination.url()
                 let item = store.credential(destination)
                 if args[1] == "remove" { return try item.remove() }
+                if args[1] == "none", destination.provider == "custom" { return try item.save(nil) }
                 if args[1] == "set", isatty(STDIN_FILENO) == 0 {
                     return try item.save(input(limit: 4098))
                 }
@@ -109,7 +116,7 @@ enum Helper {
                 let data = try input(limit: maxPCM + 36)
                 guard try data.prefix(32) == settings.fingerprint() else { throw Failure("configuration") }
                 if args == ["check"] {
-                    guard settings.provider == "custom" || store.credential(settings.speech).saved else {
+                    guard store.credential(settings.speech).status != "required" else {
                         throw Failure("credential_unavailable")
                     }
                     return
