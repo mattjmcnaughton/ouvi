@@ -29,13 +29,17 @@ class FakeProvider:
             def do_POST(self) -> None:  # noqa: N802 - http.server naming
                 length = int(self.headers.get("Content-Length", "0"))
                 raw = self.rfile.read(length)
+                if self.headers.get_content_type() == "application/json":
+                    fields = json.loads(raw)
+                    file_meta = None
+                else:
+                    fields, file_meta = multipart_fields(self.headers.get("Content-Type", ""), raw)
                 provider.requests.append(
                     {
                         "path": self.path,
                         "headers": {k.lower(): v for k, v in self.headers.items()},
-                        "fields": json.loads(raw) if self.headers.get_content_type() == "application/json" else multipart_fields(
-                            self.headers.get("Content-Type", ""), raw
-                        ),
+                        "fields": fields,
+                        "file_meta": file_meta,
                     }
                 )
                 reply = provider.reply
@@ -70,18 +74,24 @@ class FakeProvider:
         self._server.server_close()
 
 
-def multipart_fields(content_type: str, raw: bytes) -> dict[str, bytes]:
-    """Each form field's name and payload bytes."""
+def multipart_fields(content_type: str, raw: bytes) -> tuple[dict[str, bytes], dict[str, str] | None]:
+    """Each form field's name and payload bytes, plus file part metadata."""
     message = email.parser.BytesParser(policy=email.policy.HTTP).parsebytes(
         f"Content-Type: {content_type}\r\n\r\n".encode() + raw
     )
     fields: dict[str, bytes] = {}
+    file_meta: dict[str, str] | None = None
     for part in message.iter_parts():
         name = part.get_param("name", header="content-disposition")
         payload = part.get_payload(decode=True)
         assert isinstance(name, str) and isinstance(payload, bytes)
         fields[name] = payload
-    return fields
+        if name == "file":
+            file_meta = {
+                "filename": part.get_filename() or "",
+                "content_type": part.get_content_type(),
+            }
+    return fields, file_meta
 
 
 def closed_port_url() -> str:

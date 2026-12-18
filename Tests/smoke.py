@@ -129,6 +129,7 @@ def smoke(root, server):
     assert run(probe, helper, "send") == b"Fixture.\n"
     request, = server.requests
     assert request["path"] == "/v1/audio/transcriptions" and "authorization" not in request["headers"]
+    assert request["file_meta"] == {"filename": "audio.wav", "content_type": "audio/wav"}
     fields = request["fields"].copy()
     with wave.open(io.BytesIO(fields.pop("file"))) as audio:
         assert (audio.getnchannels(), audio.getsampwidth(), audio.getframerate()) == (1, 2, 16000)
@@ -204,7 +205,18 @@ def smoke(root, server):
         assert user == {"role": "user", "content": "um two"}
         server.reply = {"status": 200, "json": {"text": "Speech."}}
         assert run(helper, "transcribe", wav) == b"Speech.\n"
-        assert server.requests[-1]["headers"]["authorization"] == "Bearer speech-only"
+        uploaded = server.requests[-1]
+        assert uploaded["headers"]["authorization"] == "Bearer speech-only"
+        assert uploaded["file_meta"] == {"filename": "audio.m4a", "content_type": "audio/mp4"}
+        m4a_bytes = uploaded["fields"]["file"]
+        assert m4a_bytes[4:8] == b"ftyp" and b"moov" in m4a_bytes and b"mp4a" in m4a_bytes and b"mdat" in m4a_bytes
+        assert len(m4a_bytes) < wav.stat().st_size
+        save(provider="openrouter", base_url=server.base_url, external_model=None)
+        run(helper, "key", "set", "openrouter", data=b"router-only")
+        assert run(helper, "transcribe", wav) == b"Speech.\n"
+        router_upload = server.requests[-1]
+        assert router_upload["file_meta"] == {"filename": "audio.m4a", "content_type": "audio/mp4"}
+        assert router_upload["fields"]["file"][4:8] == b"ftyp" and b"mp4a" in router_upload["fields"]["file"]
         save(**{**chat, "cleanup_base_url": server.base_url})
         for code, error in [(307, b"external_failed"), (403, b"external_unauthorized")]:
             server.reply = {"status": code, "body": b"private", "location": server.base_url + "/redirect"}
