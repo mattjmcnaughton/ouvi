@@ -138,6 +138,9 @@ so they don't appear in process lists.
 - **Open at login is off** until you turn it on in Settings. It then appears
   in System Settings › General › Login Items.
 
+[Permissions](PERMISSIONS.md) shows how to grant, check, and revoke each of
+these, including the Gatekeeper and Keychain prompts after an update.
+
 ## Clipboard
 
 ouvi writes to the clipboard only when you click Copy, Cut, or Copy all, or

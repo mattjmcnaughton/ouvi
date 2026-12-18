@@ -32,7 +32,7 @@ ouvi isn't signed with an Apple Developer ID or notarized yet, so Gatekeeper blo
 xattr -dr com.apple.quarantine /Applications/ouvi.app
 ```
 
-You only do this once per install. macOS then asks for microphone access the first time you record.
+You only do this once per install. macOS then asks for microphone access the first time you record. [Permissions](docs/PERMISSIONS.md) walks through each permission ouvi uses, why it needs it, and how to check or revoke it.
 
 ## Set up
 
