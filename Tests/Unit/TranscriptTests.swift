@@ -25,6 +25,7 @@ final class TranscriptTests: XCTestCase {
         model.copy { $0 == "2 minutes\n日本語" }
         XCTAssertTrue(model.copied)
         XCTAssertFalse(model.saveFailed)
+        model.copy { _ in true } // The same text again adds no second file.
         model.showOriginal(true)
         XCTAssertEqual(model.transcript, "um ")
         model.cancel()

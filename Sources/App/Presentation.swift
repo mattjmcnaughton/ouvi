@@ -56,6 +56,7 @@ public final class Presentation: ObservableObject {
     private(set) var reviewNote: String?
     private(set) var store: TranscriptStore?
     private var alternate: String?
+    private var lastSaved: String?
     var hasOriginal: Bool { alternate != nil }
     @Published public private(set) var editorMode: EditorMode
     @Published public private(set) var editorLabel: String
@@ -179,6 +180,7 @@ public final class Presentation: ObservableObject {
         alternate = nil
         showingOriginal = false
         saveFailed = false
+        lastSaved = nil
         store = nil
         reviewNote = nil
         cleanupHost = ""
@@ -213,8 +215,9 @@ public final class Presentation: ObservableObject {
     func copySelection(_ text: String, session: UUID, using write: (String) -> Bool) -> Bool {
         guard stage == .fallback, editorID == session, !text.isEmpty else { return false }
         let success = write(text)
-        if success, let store {
-            do { try store.save(text); saveFailed = false }
+        // Pressing Copy again on the same text must not add a second identical file.
+        if success, let store, text != lastSaved {
+            do { try store.save(text); saveFailed = false; lastSaved = text }
             catch { saveFailed = true }
         }
         copied = success && text == transcript
