@@ -11,7 +11,7 @@ stage=$(mktemp -d .build/stage.XXXXXXXX)
 trap 'rm -rf "$stage"' EXIT
 contents="$stage/ouvi.app/Contents"
 mkdir -p "$contents"/{MacOS,Helpers,Resources}
-cp LICENSE Resources/AppIcon.icns "$contents/Resources/"
+cp LICENSE Resources/AppIcon.icns Resources/post-processing-instructions.md "$contents/Resources/"
 cp Info.plist "$contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$version" "$contents/Info.plist"
 

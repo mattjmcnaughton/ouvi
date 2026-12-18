@@ -35,6 +35,8 @@ done
 ln -s "$app/Contents/Helpers/ouvi" "$scratch/bin/ouvi"
 env -i HOME="$scratch/home" PATH="$scratch/bin:/usr/bin:/bin" ouvi --help | grep -q '^ouvi transcribe' ||
     fail 'helper did not run through the bin link'
+env -i HOME="$scratch/home" PATH="$scratch/bin:/usr/bin:/bin" ouvi instructions default | grep -q '^# Post-processing instructions' ||
+    fail 'helper did not find the default post-processing instructions through the bin link'
 
 echo '== DMG'
 hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$scratch/mount" "ouvi-$version.dmg"

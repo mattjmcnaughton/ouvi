@@ -47,6 +47,8 @@ public struct StoredSettings: Equatable, Sendable, Codable {
     var cleanupProvider = "openai"
     var cleanupBaseUrl: String?
     var cleanupModel: String?
+    /// `default`, `amend` or `replace` (`PostProcessingInstructions.Mode`).
+    var postProcessingInstructions = "default"
     /// The global shortcut that dictates straight into the focused app; nil
     /// (the default) turns that off, and ouvi then never pastes or types.
     public var pasteShortcut: String?
@@ -79,6 +81,7 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         case useStreaming, saveTranscripts, transcriptsDir, postprocess, cleanupProvider, cleanupBaseUrl, cleanupModel, pasteShortcut
         case playSounds
         case indicatorStyle, indicatorForRecord
+        case postProcessingInstructions
     }
 
     /// Shortcuts and transcription default when absent, as from a helper built before them.
@@ -104,6 +107,7 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         cleanupProvider = try values.decodeIfPresent(String.self, forKey: .cleanupProvider) ?? "openai"
         cleanupBaseUrl = try values.decodeIfPresent(String.self, forKey: .cleanupBaseUrl)
         cleanupModel = try values.decodeIfPresent(String.self, forKey: .cleanupModel)
+        postProcessingInstructions = try values.decodeIfPresent(String.self, forKey: .postProcessingInstructions) ?? "default"
         pasteShortcut = try values.decodeIfPresent(String.self, forKey: .pasteShortcut)
         playSounds = try values.decodeIfPresent(Bool.self, forKey: .playSounds) ?? true
         indicatorStyle = try values.decodeIfPresent(String.self, forKey: .indicatorStyle) ?? IndicatorStyle.pill.rawValue
@@ -134,6 +138,7 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         try values.encode(cleanupProvider, forKey: .cleanupProvider)
         try values.encode(cleanupBaseUrl, forKey: .cleanupBaseUrl)
         try values.encode(cleanupModel, forKey: .cleanupModel)
+        try values.encode(postProcessingInstructions, forKey: .postProcessingInstructions)
         try values.encode(pasteShortcut, forKey: .pasteShortcut)
         try values.encode(playSounds, forKey: .playSounds)
         try values.encode(indicatorStyle, forKey: .indicatorStyle)

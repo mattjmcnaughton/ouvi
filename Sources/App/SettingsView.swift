@@ -44,6 +44,8 @@ struct SettingsView: View {
     @State private var checkStatus = ""
     /// Whether macOS lists ouvi as allowed in Accessibility; read on appear.
     @State private var accessibilityAllowed = AutoPaste.trusted
+    /// The user's instructions file as last read, for its status line.
+    @State private var instructionsState: Result<Int, PostProcessingInstructions.Problem>?
 
     /// Vocabulary is edited as one term per line.
     struct Draft: Equatable {
@@ -64,6 +66,8 @@ struct SettingsView: View {
         var cleanupProvider: String
         var cleanupURL: String
         var cleanupModel: String
+        /// `default`, `amend` or `replace`.
+        var instructionsMode = "default"
         /// Dictate into apps: off by default, and then ouvi never pastes or types.
         var pasteEnabled = false
         var pasteShortcut = Shortcut.defaultPaste
@@ -97,6 +101,7 @@ struct SettingsView: View {
             cleanupProvider = stored?.cleanupProvider ?? "openai"
             cleanupURL = stored?.cleanupBaseUrl ?? ""
             cleanupModel = stored?.cleanupModel ?? ""
+            instructionsMode = stored?.postProcessingInstructions ?? "default"
             pasteEnabled = stored?.pasteShortcut != nil
             pasteShortcut = stored?.pasteShortcut ?? Shortcut.defaultPaste
             playSounds = stored?.playSounds ?? true
@@ -124,6 +129,7 @@ struct SettingsView: View {
             let chat = cleanupModel.trimmingCharacters(in: .whitespaces)
             result.cleanupBaseUrl = address.isEmpty ? nil : address
             result.cleanupModel = chat.isEmpty ? nil : chat
+            result.postProcessingInstructions = instructionsMode
             result.pasteShortcut = pasteEnabled ? pasteShortcut : nil
             result.playSounds = playSounds
             result.indicatorStyle = indicatorStyle.rawValue
@@ -439,6 +445,8 @@ struct SettingsView: View {
                     .textFieldStyle(.roundedBorder).autocorrectionDisabled().accessibilityLabel("Post-processing model")
             }
             Divider()
+            instructionsSettings
+            Divider()
             keySettings(cleanup: true)
             Text("Speech and Post-processing share a Keychain key only for the same provider and endpoint.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -446,6 +454,92 @@ struct SettingsView: View {
         if draft.postprocess {
             Label("Transcript text goes to \(draft.stored.cleanup.host) after each recording.", systemImage: "cloud")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// The user's instructions file, next to the settings file.
+    private var instructionsFile: URL? {
+        preferences.settingsPath.map {
+            PostProcessingInstructions.userFile(in: URL(fileURLWithPath: $0).deletingLastPathComponent())
+        }
+    }
+
+    private func readInstructions() {
+        guard let file = instructionsFile else { return instructionsState = nil }
+        do { instructionsState = .success(try PostProcessingInstructions.read(file).utf8.count) }
+        catch { instructionsState = .failure(error as? PostProcessingInstructions.Problem ?? .unreadable) }
+    }
+
+    /// Default, Amend or Replace, with the file to edit and its state.
+    @ViewBuilder private var instructionsSettings: some View {
+        let mode = PostProcessingInstructions.Mode(rawValue: draft.instructionsMode) ?? .standard
+        HStack {
+            Text("Instructions")
+            Spacer()
+            Picker("Instructions", selection: $draft.instructionsMode) {
+                Text("Default").tag("default")
+                Text("Amend").tag("amend")
+                Text("Replace").tag("replace")
+            }.pickerStyle(.segmented).labelsHidden().frame(width: 210)
+        }
+        Text(Self.instructionsSummary[mode] ?? "").font(.callout).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .onAppear(perform: readInstructions)
+            .onChange(of: preferences.settingsPath) { readInstructions() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                readInstructions()
+            }
+        if let file = instructionsFile {
+            let status = instructionsStatus(mode)
+            HStack(spacing: 8) {
+                Text(file.lastPathComponent).font(.system(size: 11, design: .monospaced)).lineLimit(1)
+                    .truncationMode(.middle).help(file.path)
+                Text(status.text).font(.system(size: 11)).foregroundStyle(status.warning ? Color.orange : Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button("Edit file…") { editInstructions(file, mode: mode) }.controlSize(.small).fixedSize()
+            }
+        }
+        if let text = try? PostProcessingInstructions.readDefault() {
+            DisclosureGroup("Show default") {
+                ScrollView {
+                    Text(text).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(height: 140)
+            }.font(.callout)
+        }
+    }
+
+    private static let instructionsSummary: [PostProcessingInstructions.Mode: String] = [
+        .standard: "ouvi’s built-in instructions: lists, punctuation and fillers. It never answers or carries out what you dictate.",
+        .amend: "ouvi’s built-in instructions, then yours. Yours win where they conflict.",
+        .replace: "Only your instructions. Edit file… starts it from ouvi’s default."
+    ]
+
+    private func instructionsStatus(_ mode: PostProcessingInstructions.Mode) -> (text: String, warning: Bool) {
+        switch instructionsState {
+        case .success(let bytes): return (mode == .standard ? "Not used in Default" : "\(bytes.formatted()) bytes", false)
+        case .failure(.tooLarge): return ("Too large. Keep it under 16 KB.", mode != .standard)
+        case .failure(.unreadable): return ("Can’t read it. It must be yours, and only you may change it.", mode != .standard)
+        case .failure(.missing), .failure(.blank), nil:
+            return (mode == .replace ? "Empty. Replace needs your instructions." : "Not written yet", mode == .replace)
+        }
+    }
+
+    /// Starts the file if needed (from the default for Replace) and opens it
+    /// in the app that opens Markdown, or TextEdit.
+    private func editInstructions(_ file: URL, mode: PostProcessingInstructions.Mode) {
+        do {
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            try PostProcessingInstructions.create(file, mode: mode, default: (try? PostProcessingInstructions.readDefault()) ?? "")
+        } catch { return instructionsState = .failure(.unreadable) }
+        readInstructions()
+        if NSWorkspace.shared.urlForApplication(toOpen: file) != nil {
+            NSWorkspace.shared.open(file)
+        } else {
+            NSWorkspace.shared.open([file], withApplicationAt: URL(fileURLWithPath: "/System/Applications/TextEdit.app"),
+                                    configuration: NSWorkspace.OpenConfiguration())
         }
     }
 

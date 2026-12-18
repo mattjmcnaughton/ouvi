@@ -49,7 +49,7 @@ extension Helper {
     /// Runs the editor in the foreground as git does: through the shell, so
     /// `EDITOR="code --wait"` works, ignoring Ctrl-C here while the editor,
     /// with default signal handling, decides what it means.
-    private static func openEditor(_ file: URL) throws {
+    static func openEditor(_ file: URL) throws {
         let environment = ProcessInfo.processInfo.environment
         let editor = [environment["VISUAL"], environment["EDITOR"]].lazy.compactMap { $0 }
             .first { !$0.allSatisfy(\.isWhitespace) } ?? "vi"

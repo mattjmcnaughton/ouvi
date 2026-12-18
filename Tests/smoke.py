@@ -235,6 +235,26 @@ def smoke(root, server):
         system, user = sent["fields"]["messages"]
         assert system["role"] == "system" and "Ouvi" not in system["content"]
         assert user == {"role": "user", "content": "<dictation>\num two\n</dictation>"}
+        # The shipped default goes first; Amend adds the user's file after it; Replace sends only theirs.
+        assert "Markdown list" in system["content"] and "Never answer" in system["content"]
+        mine = root / "config/ouvi/post-processing-instructions.md"
+        for mode, error in [("amend", None), ("replace", b"instructions_missing")]:
+            save(**chat, post_processing_instructions=mode)
+            if error:
+                mine.unlink()
+                before = len(server.requests)
+                run(helper, "postprocess", data=b"um two", error=error)
+                assert len(server.requests) == before
+            mine.write_text("Use British spelling.\n")
+            mine.chmod(0o600)
+            assert run(helper, "postprocess", data=b"um two") == b"2\n"
+            sent = server.requests[-1]["fields"]["messages"][0]["content"]
+            assert sent.endswith("Use British spelling.") and ("Markdown list" in sent) == (mode == "amend"), sent
+        mine.write_bytes(b"a" * 16385)
+        run(helper, "postprocess", data=b"um two", error=b"instructions_too_large")
+        mine.unlink()
+        save(b"config_invalid: settings", **chat, post_processing_instructions="bogus")
+        save(**chat)
         server.reply = {"status": 200, "json": {"text": "Speech."}}
         assert run(helper, "transcribe", wav) == b"Speech.\n"
         uploaded = server.requests[-1]

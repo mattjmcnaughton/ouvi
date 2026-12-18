@@ -39,7 +39,8 @@ enum Helper {
             }
             guard let text = String(data: try input(limit: 65536), encoding: .utf8), !text.allSatisfy(\.isWhitespace)
             else { throw Failure("invalid_transcript") }
-            let result = try await postprocess(text, settings: settings, key: store.credential(settings.cleanup).read())
+            let result = try await postprocess(text, instructions: store.instructions(settings), settings: settings,
+                                               key: store.credential(settings.cleanup).read())
             if checked { try printJSON(result) } else { print(result) }
         case ["stream"]:
             guard let settings = try? store.load(), settings.useStreaming,
@@ -72,6 +73,7 @@ enum Helper {
             catch { throw Failure("config_write_failed") }
         case ["uninstall", "--yes"]: try store.uninstall()
         case _ where args.first == "transcripts": try transcripts(Array(args.dropFirst()), store)
+        case _ where args.first == "instructions": try instructions(Array(args.dropFirst()), store)
         case ["--help"], []:
             print("""
             ouvi transcribe FILE.wav  (uploads to the saved Speech provider)
@@ -80,6 +82,7 @@ enum Helper {
             ouvi key set|remove openai|openrouter|custom [--post-processing]  (key on stdin)
             ouvi key none custom [--post-processing]  (the saved Custom address takes no key)
             \(transcriptsUsage)
+            \(instructionsUsage)
             ouvi uninstall --yes  (deletes settings, logs, default transcripts and keys)
             """)
         default:

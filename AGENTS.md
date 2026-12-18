@@ -26,8 +26,13 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   scoped per config directory and bound to its address: a preset's default
   address keeps the original item, and each override gets its own item under
   `com.mattjmcnaughton.ouvi.api-key.<provider>:<profile>`), and the
-  `transcribe`, `postprocess`, `settings`, `key`, `transcripts`, and
-  `uninstall --yes` commands. A missing or unreadable key fails closed with
+  `transcribe`, `postprocess`, `settings`, `key`, `transcripts`, `instructions`,
+  and `uninstall --yes` commands. Post-processing instructions compose in
+  `Sources/Shared/PostProcessingInstructions.swift` from the shipped
+  `Resources/post-processing-instructions.md` (copied into
+  `Contents/Resources` by `bundle.sh`) and the user's file of the same name
+  beside `config.json`, per the `post_processing_instructions` mode
+  (`default`, `amend` or `replace`). A missing or unreadable key fails closed with
   `credential_unavailable`; only a Custom address with no key saved at all may
   send a request without one.
 - `Sources/App/` and `Sources/MenuBar/` build `Contents/MacOS/ouvi`: the menu

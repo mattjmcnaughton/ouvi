@@ -48,7 +48,7 @@ final class PreferencesTests: XCTestCase {
                                                      "copy_shortcut", "dismiss_shortcut", "transcription_mode",
                                                      "provider", "base_url", "external_model", "send_vocabulary",
                                                      "use_streaming", "postprocess", "cleanup_provider", "cleanup_base_url",
-                                                     "cleanup_model", "save_transcripts", "transcripts_dir", "paste_shortcut",
+                                                     "cleanup_model", "post_processing_instructions", "save_transcripts", "transcripts_dir", "paste_shortcut",
                                                      "play_sounds",
                                                      "indicator_style", "indicator_for_record"])
         XCTAssertEqual(object?["play_sounds"] as? Bool, true, "sounds are on unless turned off")

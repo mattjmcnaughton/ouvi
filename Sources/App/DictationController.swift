@@ -178,7 +178,9 @@ public final class DictationController {
                     note = "Post-processed by \(settings.cleanup.host) · \(settings.cleanupModelID)"
                 } catch {
                     failure = (error as? BackendFailure)?.code ?? "generic_failure"
-                    if (error as? BackendFailure)?.issue == .externalKey {
+                    if failure?.hasPrefix("instructions_") == true {
+                        note = "Showing original. Check your post-processing instructions file in Settings."
+                    } else if (error as? BackendFailure)?.issue == .externalKey {
                         note = "Showing original. Check your Post-processing key’s permissions for chat completions."
                     } else {
                         note = "Post-processing failed. Showing the original transcript."

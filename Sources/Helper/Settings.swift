@@ -58,6 +58,7 @@ struct Settings {
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         guard data.count <= 1 << 20, let value = try? decoder.decode(StoredSettings.self, from: data),
               value.external, value.modelId == nil, ["standard", "vim"].contains(value.editorMode),
+              PostProcessingInstructions.Mode(rawValue: value.postProcessingInstructions) != nil,
               Set(value.allShortcuts.compactMap(Shortcut.init)).count == value.allShortcuts.count,
               IndicatorStyle(rawValue: value.indicatorStyle) != nil
         else { throw Failure("config_invalid: settings") }

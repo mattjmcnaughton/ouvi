@@ -42,7 +42,7 @@ Only the helper makes provider requests, using the destinations you configure.
 | You speak, with **Stream audio** on | The same audio in small pieces as you talk, then a final "done" message | The provider's live-transcription address |
 | **Send vocabulary to provider** is on | Your vocabulary list, as a hint next to the audio | Same request |
 | You click **Check streaming with OpenRouter**, or stream with an OpenRouter model ouvi doesn't list | Your OpenRouter key, to ask which models can stream | Speech's realtime address plus `/models` |
-| Post-processing is on and a nonempty transcript returns after Stop, or you invoke `ouvi postprocess` | Finished text, a fixed editing instruction, model ID and configured key. No audio, live preview or separate vocabulary list. | Post-processing's base URL plus `/chat/completions` |
+| Post-processing is on and a nonempty transcript returns after Stop, or you invoke `ouvi postprocess` | Finished text, the instructions (ouvi's default, the default plus your instructions file in Amend, or only your file in Replace), model ID and configured key. No audio, live preview or separate vocabulary list. | Post-processing's base URL plus `/chat/completions` |
 
 Speech and Post-processing choose independently. The default addresses are:
 
@@ -63,6 +63,9 @@ interrupting the helper. It can't recall content already sent. If post-processin
 fails, the original remains available; no other model is tried by ouvi.
 A reply much longer than the dictation counts as a failed post-processing request, since it
 is likely an answer to the dictation and not an edit of it.
+Replace drops ouvi's guidance against answering the dictation; only the
+length check above remains. A Replace file that is missing, blank or too
+large stops the request before anything is sent.
 The two services can retain content independently. An editing prompt can't
 guarantee fidelity, so compare versions before copying.
 
@@ -100,6 +103,7 @@ network when you use it as described above.
 | What | Where | Contents |
 | --- | --- | --- |
 | Settings | `~/.config/ouvi/config.json` (or under `$XDG_CONFIG_HOME`) | Providers, models, endpoints, transcript folder, vocabulary, shortcuts, editor mode, and switches. **No API keys.** The helper checks owner and modes (`0700` directory, `0600` file). |
+| Post-processing instructions | `post-processing-instructions.md` beside the settings file | Your own Markdown, only if you write it. Created `0600` by **Edit file…** or `ouvi instructions edit`. The helper reads it only in Amend or Replace, refuses a link, a file you don't own, one others can write, or one over 16 KB, and sends it with each transcript. ouvi's default ships read-only inside the app. |
 | API keys | Login Keychain, `com.mattjmcnaughton.ouvi.api-key` and profile/provider-specific services under that prefix | Keys are scoped by config directory, provider and address. The preset and its exact default URL share a key. Overrides use a hash of the address and the helper also checks the binding inside the item. Switching addresses leaves old keys available at their original addresses until removed or uninstalled. A Custom address may instead hold an explicit **No key** item bound to that address in the same way. Once any Custom address has a key or a No key item, a Custom address with neither is refused rather than sent without a key. |
 | Logs | `~/.local/state/ouvi/logs/app.log` (or under `$XDG_STATE_HOME`) | One line per event with a fixed name, such as `recording_started`, `cleanup_completed`, or `transcript_saved`, plus a time, durations, byte and file counts, and error codes. **Never audio, transcripts, vocabulary, keys, provider replies, endpoint addresses, or file names and paths.** Readable only by you. Past 1 MB, the log rotates to `app.log.1`, so there are at most two files. |
 | Audio and unsaved review drafts | Memory | The app drops both draft versions on dismissal. The CLI never adds history. |
