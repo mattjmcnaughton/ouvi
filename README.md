@@ -83,12 +83,13 @@ ouvi uninstall --yes              # delete ouvi's settings, logs, and Keychain k
 ## Uninstall
 
 ```sh
+/Applications/ouvi.app/Contents/MacOS/ouvi --unregister-login-item
 ouvi uninstall --yes
-brew uninstall --zap --cask ouvi
 tccutil reset Microphone com.mattjmcnaughton.ouvi
+brew uninstall --zap --cask ouvi
 ```
 
-Run `ouvi uninstall --yes` first: Homebrew can't remove Keychain items. This doesn't revoke keys at your provider.
+Run the first three before `brew uninstall`: only the app itself can turn off **Open at login**, Homebrew can't remove Keychain items, and `tccutil` looks up ouvi through the installed app. Homebrew then quits ouvi, removes the app and the `ouvi` command, and with `--zap` deletes `~/.config/ouvi` and `~/.local/state/ouvi`. This doesn't revoke keys at your provider. If you built from source, run `just uninstall` instead.
 
 ## Build from source
 
