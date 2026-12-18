@@ -1,0 +1,156 @@
+name: Release
+
+# On a version tag (vX.Y.Z): build ouvi.app stamped with that version on macOS 26
+# (so macOS 26 and later get Liquid Glass), run the loopback smoke test, package
+# ouvi-X.Y.Z.zip with ditto and its SHA-256, check the zip on macOS 15 and 26,
+# then publish both files as GitHub release vX.Y.Z. Only the publish job can
+# write. The Homebrew cask is not written here: a separate process reads the
+# checksum from the release (the .sha256 asset, the last line of the notes, or
+# the asset's digest) and updates mattjmcnaughton/homebrew-tap.
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: macos-26
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Version from the tag, and the toolchain
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
+            { echo "::error::Tag $GITHUB_REF_NAME is not vX.Y.Z."; exit 1; }
+          echo "OUVI_VERSION=$version" >> "$GITHUB_ENV"
+          sw_vers
+          uname -m
+          xcodebuild -version
+          swift --version
+          python3 --version
+          git rev-parse HEAD
+      - name: Build bundle
+        run: bash bundle.sh
+      - name: Run loopback smoke test with throwaway Keychain
+        run: |
+          mkdir -p "$HOME/Library/Keychains"
+          keychain="$HOME/Library/Keychains/ouvi-ci.keychain-db"
+          trap 'security delete-keychain "$keychain" 2>/dev/null || true' EXIT
+          password=$(openssl rand -hex 16)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security list-keychains -d user -s "$keychain"
+          security default-keychain -s "$keychain"
+          python3 Tests/smoke.py
+      - name: Package the zip and its checksum
+        run: |
+          zip="ouvi-$OUVI_VERSION.zip"
+          mkdir "$RUNNER_TEMP/release"
+          # --keepParent puts ouvi.app at the zip's root, where the cask's `app` stanza expects it.
+          ditto -c -k --keepParent .build/ouvi.app "$RUNNER_TEMP/release/$zip"
+          cd "$RUNNER_TEMP/release"
+          shasum -a 256 "$zip" > "$zip.sha256"
+          cat "$zip.sha256"
+          ls -l
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ouvi-${{ github.ref_name }}
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          retention-days: 7
+
+  verify:
+    name: Check zip on ${{ matrix.os }}
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ouvi-${{ github.ref_name }}
+          path: ${{ runner.temp }}/release
+      - name: Extract and smoke the zip as Homebrew would install it
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          version=${GITHUB_REF_NAME#v}
+          sw_vers
+          cd "$RUNNER_TEMP/release"
+          shasum -a 256 -c "ouvi-$version.zip.sha256" || fail 'checksum mismatch'
+          scratch=$(mktemp -d)
+          mkdir "$scratch/apps" "$scratch/bin" "$scratch/home"
+          ditto -x -k "ouvi-$version.zip" "$scratch/apps"
+          [ "$(ls -A "$scratch/apps")" = ouvi.app ] || fail "zip root is not just ouvi.app: $(ls -A "$scratch/apps")"
+          app="$scratch/apps/ouvi.app"
+          plist="$app/Contents/Info.plist"
+          [ "$(plutil -extract CFBundleShortVersionString raw -o - "$plist")" = "$version" ] || fail 'app version differs from the tag'
+          [ "$(plutil -extract CFBundleIdentifier raw -o - "$plist")" = com.mattjmcnaughton.ouvi ] || fail 'unexpected bundle identifier'
+          codesign --verify --deep --strict "$app" || fail 'app seal does not verify'
+          for binary in "$app/Contents/MacOS/ouvi" "$app/Contents/Helpers/ouvi"; do
+            minos=$(otool -l "$binary" | awk '/LC_BUILD_VERSION/ { found = 1 } found && $1 == "minos" { print $2; exit }')
+            [ "$minos" = 15.3 ] || fail "$binary targets macOS $minos, not 15.3"
+          done
+          # The cask links the helper into a bin directory as `ouvi`.
+          ln -s "$app/Contents/Helpers/ouvi" "$scratch/bin/ouvi"
+          env -i HOME="$scratch/home" PATH="$scratch/bin:/usr/bin:/bin" ouvi --help | grep -q '^ouvi transcribe' ||
+            fail 'helper did not run through the bin link'
+          echo "ouvi-$version.zip holds a sealed ouvi.app $version whose helper runs on $(sw_vers -productVersion)."
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # The only job that can write: it creates the release and uploads the files
+    # the package job built and the verify jobs checked.
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ouvi-${{ github.ref_name }}
+          path: ${{ runner.temp }}/release
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          zip="ouvi-$version.zip"
+          cd "$RUNNER_TEMP/release"
+          sha256sum -c "$zip.sha256"
+          sha=$(cut -d ' ' -f 1 "$zip.sha256")
+          [[ $sha =~ ^[0-9a-f]{64}$ ]] || { echo "::error::bad checksum file"; exit 1; }
+          cat > notes.md <<EOF
+          Install with Homebrew:
+
+          \`\`\`sh
+          brew install --cask mattjmcnaughton/tap/ouvi
+          \`\`\`
+
+          ouvi is ad-hoc signed and not notarized, so macOS blocks the first launch. Open it once, then go to System Settings › Privacy & Security, click Open Anyway, confirm Open Anyway, and enter your Mac password. Or run \`xattr -dr com.apple.quarantine /Applications/ouvi.app\` before opening it.
+
+          sha256 \`$sha\`
+          EOF
+          gh release create "$GITHUB_REF_NAME" "$zip" "$zip.sha256" -R "$GITHUB_REPOSITORY" \
+            --verify-tag --title "ouvi $version" --notes-file notes.md

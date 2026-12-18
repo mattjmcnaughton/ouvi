@@ -71,6 +71,8 @@ build/test tool. Agreed starting set:
   `Resources/AppIcon.svg` with the system `sips` and `iconutil`. Run it only
   after editing the SVG, then inspect and commit the result; `bundle.sh` copies
   the committed file and never renders it.
+- Release: `ditto` and `shasum` on macOS, and the runner's preinstalled `gh`
+  to create the GitHub release.
 - Test: `python3` (stdlib only) for `Tests/smoke.py` and
   `Tests/fake_provider.py`, plus `otool` and `security` (for a throwaway
   unlocked Keychain in headless runs).
@@ -128,14 +130,42 @@ public.
 are mutable: record OS, architecture, Xcode, Swift, and `HEAD` in the run logs
 rather than claiming an immutable OS pin.
 
+`.github/workflows/release.yml` runs when a `vX.Y.Z` tag is pushed:
+
+1. `package` (`macos-26`, runner default Xcode, so macOS 26 and later get
+   Liquid Glass) builds with `OUVI_VERSION=X.Y.Z`, runs `Tests/smoke.py`, and
+   packages `ouvi-X.Y.Z.zip` with `ditto -c -k --keepParent .build/ouvi.app`
+   plus `ouvi-X.Y.Z.zip.sha256` (`shasum -a 256` format).
+2. `verify` (`macos-15` and `macos-26`) checks the checksum, that `ouvi.app` is
+   the zip's only root entry, the version and bundle identifier, the seal, a
+   macOS 15.3 deployment target, and that the helper runs through a symlink as
+   the cask's `binary` link runs it.
+3. `publish` (`ubuntu-24.04`) creates GitHub release `vX.Y.Z` titled
+   `ouvi X.Y.Z` with both files and notes that end in ``sha256 `<hash>` ``.
+
+The cask in `mattjmcnaughton/homebrew-tap` downloads
+`releases/download/vX.Y.Z/ouvi-X.Y.Z.zip` and installs `ouvi.app` from its
+root, so keep that name and layout. This repository does not write the cask: a
+separate process reads the checksum from the `.sha256` asset (or the notes'
+last line, or the asset's GitHub digest) and updates `version` and `sha256`.
+To cut a release, tag a commit on `main` that passed CI and push the tag
+(`git tag v0.1.2 && git push origin v0.1.2`). A failed run creates no release;
+delete and re-push the tag after fixing it. Edit the notes afterwards to add a
+summary of what changed.
+
 Workflow security rules:
 
 - Pin all third-party actions to full commit SHAs.
 - Set `persist-credentials: false` on checkout.
-- Keep token permissions read-only (`permissions: contents: read`).
+- Keep token permissions read-only (`permissions: contents: read`). The one
+  exception is `release.yml`'s `publish` job, which gets `contents: write` to
+  create the release; it checks out no code and only uploads files the
+  read-only jobs built and verified.
 - Set explicit job timeouts and use a throwaway unlocked Keychain.
-- No secrets, write token permissions, arbitrary shell inputs,
-  `pull_request_target`, automatic deployment, or real user fixtures.
+- No secrets, other write token permissions, arbitrary shell inputs,
+  `pull_request_target`, deployment beyond that tag-triggered release, or real
+  user fixtures.
 
 Pushing, tagging or publishing releases, updating the Homebrew cask, and
 manually dispatching remote workflows require explicit owner permission.
+Pushing a `vX.Y.Z` tag publishes a release.
