@@ -1,12 +1,12 @@
 name: Release
 
 # On a version tag (vX.Y.Z): build ouvi.app stamped with that version on macOS 26
-# (so macOS 26 and later get Liquid Glass), run the loopback smoke test, package
-# ouvi-X.Y.Z.zip with ditto and its SHA-256, check the zip on macOS 15 and 26,
-# then publish both files as GitHub release vX.Y.Z. Only the publish job can
-# write. The Homebrew cask is not written here: a separate process reads the
-# checksum from the release (the .sha256 asset, the last line of the notes, or
-# the asset's digest) and updates mattjmcnaughton/homebrew-tap.
+# (so macOS 26 and later get Liquid Glass), run the unit and loopback smoke
+# tests, package ouvi-X.Y.Z.zip with ditto and its SHA-256, check the zip on
+# macOS 15 and 26, then publish both files as GitHub release vX.Y.Z. Only the
+# publish job can write. The Homebrew cask is not written here: a separate
+# process reads the checksum from the release (the .sha256 asset, the last line
+# of the notes, or the asset's digest) and updates mattjmcnaughton/homebrew-tap.
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
@@ -43,6 +43,8 @@ jobs:
           git rev-parse HEAD
       - name: Build bundle
         run: bash bundle.sh
+      - name: Run unit tests
+        run: bash Tests/unit.sh
       - name: Run loopback smoke test with throwaway Keychain
         run: |
           mkdir -p "$HOME/Library/Keychains"

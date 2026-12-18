@@ -146,9 +146,10 @@ rather than claiming an immutable OS pin.
 `.github/workflows/release.yml` runs when a `vX.Y.Z` tag is pushed:
 
 1. `package` (`macos-26`, runner default Xcode, so macOS 26 and later get
-   Liquid Glass) builds with `OUVI_VERSION=X.Y.Z`, runs `Tests/smoke.py`, and
-   packages `ouvi-X.Y.Z.zip` with `ditto -c -k --keepParent .build/ouvi.app`
-   plus `ouvi-X.Y.Z.zip.sha256` (`shasum -a 256` format).
+   Liquid Glass) builds with `OUVI_VERSION=X.Y.Z`, runs `Tests/unit.sh` and
+   `Tests/smoke.py`, and packages `ouvi-X.Y.Z.zip` with
+   `ditto -c -k --keepParent .build/ouvi.app` plus `ouvi-X.Y.Z.zip.sha256`
+   (`shasum -a 256` format).
 2. `verify` (`macos-15` and `macos-26`) checks the checksum, that `ouvi.app` is
    the zip's only root entry, the version and bundle identifier, the seal, a
    macOS 15.3 deployment target, and that the helper runs through a symlink as
