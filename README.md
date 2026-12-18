@@ -67,6 +67,8 @@ You can change these in Settings › Shortcuts. The review box is editable, with
 - Vocabulary hints are sent only if you turn on **Send vocabulary to provider** in Settings › Provider.
 - Settings live in `~/.config/ouvi/config.json` and logs in `~/.local/state/ouvi/logs/`. Logs record fixed event names, durations, and sizes, never audio or transcripts.
 
+For the full picture, including how to check these claims yourself, see the [security and privacy audit](docs/SECURITY-PRIVACY-AUDIT.md).
+
 ## Command line
 
 The cask also links the helper as `ouvi`:
