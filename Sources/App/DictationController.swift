@@ -168,20 +168,20 @@ public final class DictationController {
             var cleaned: String?
             var note: String?
             var pasteRefusal: PasteRefusal?
-            // Text already typed into the app is delivered as transcribed; cleanup would rewrite it.
+            // Text already typed into the app is delivered as transcribed; post-processing would rewrite it.
             if let settings, settings.postprocess, !text.isEmpty, delivery?.typedAny != true {
                 presentation.cleaning(host: settings.cleanup.host)
                 let started = ContinuousClock.now
                 var failure: String?
                 do {
                     cleaned = try await request.clean(text)
-                    note = "Cleaned by \(settings.cleanup.host) · \(settings.cleanupModelID)"
+                    note = "Post-processed by \(settings.cleanup.host) · \(settings.cleanupModelID)"
                 } catch {
                     failure = (error as? BackendFailure)?.code ?? "generic_failure"
                     if (error as? BackendFailure)?.issue == .externalKey {
-                        note = "Showing original. Check your Cleanup key’s permissions for chat completions."
+                        note = "Showing original. Check your Post-processing key’s permissions for chat completions."
                     } else {
-                        note = "Cleanup failed. Showing the original transcript."
+                        note = "Post-processing failed. Showing the original transcript."
                     }
                 }
                 guard presentation.requestID == id, !Task.isCancelled else { return }

@@ -241,7 +241,7 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         case .awaitingAdmission: (symbol, state) = (nil, "Preparing to record")
         case .recording: (symbol, state) = (nil, "Recording")
         case .transcribing: (symbol, state) = (nil, "Transcribing")
-        case .cleaning: (symbol, state) = (nil, "Cleaning up")
+        case .cleaning: (symbol, state) = (nil, "Post-processing")
         case .fallback: (symbol, state) = ("text.cursor", "Transcript ready to review")
         case .issue: (symbol, state) = ("exclamationmark.triangle", "Needs attention")
         }

@@ -22,7 +22,7 @@ public struct LoginItem {
 
 @MainActor
 struct SettingsView: View {
-    private enum Section: String, CaseIterable { case provider = "Speech", cleanup = "Cleanup", writing = "Writing", shortcuts = "Shortcuts", general = "General" }
+    private enum Section: String, CaseIterable { case provider = "Speech", cleanup = "Post-processing", writing = "Writing", shortcuts = "Shortcuts", general = "General" }
     @State private var section = Section.provider
     @State private var browsing = false
     let chooseFolder: () -> String?
@@ -412,7 +412,7 @@ struct SettingsView: View {
             .onChange(of: draft.postprocess) {
                 enteringKey = false
                 newKey = ""
-                // A partial Custom draft must never prevent turning Cleanup off.
+                // A partial Custom draft must never prevent turning post-processing off.
                 if !draft.postprocess {
                     let saved = Draft(preferences.settings)
                     draft.cleanupProvider = saved.cleanupProvider
@@ -427,7 +427,7 @@ struct SettingsView: View {
             HStack {
                 Text("Provider")
                 Spacer()
-                Picker("Cleanup provider", selection: Binding(get: { draft.cleanupProvider },
+                Picker("Post-processing provider", selection: Binding(get: { draft.cleanupProvider },
                                                               set: { draft.choose(cleanupProvider: $0) })) {
                     ForEach(Self.providers, id: \.0) { Text($0.1).tag($0.0) }
                 }.labelsHidden()
@@ -436,11 +436,11 @@ struct SettingsView: View {
             HStack {
                 Text("Model").frame(width: 62, alignment: .leading)
                 TextField(draft.cleanupProvider == "custom" ? "Model ID" : StoredSettings.cleanupDefault(draft.cleanupProvider), text: $draft.cleanupModel)
-                    .textFieldStyle(.roundedBorder).autocorrectionDisabled().accessibilityLabel("Cleanup model")
+                    .textFieldStyle(.roundedBorder).autocorrectionDisabled().accessibilityLabel("Post-processing model")
             }
             Divider()
             keySettings(cleanup: true)
-            Text("Speech and Cleanup share a Keychain key only for the same provider and endpoint.")
+            Text("Speech and Post-processing share a Keychain key only for the same provider and endpoint.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }.disabled(!draft.postprocess)
         if draft.postprocess {

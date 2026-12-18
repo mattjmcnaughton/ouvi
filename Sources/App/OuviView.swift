@@ -243,7 +243,7 @@ public struct OuviView: View {
             }
             switch stage {
             case .transcribing: title("Transcribing…")
-            case .cleaning: title("Cleaning up…")
+            case .cleaning: title("Post-processing…")
             default: title(open ? "Listening" : "Preparing microphone…")
             }
             Spacer()
@@ -290,7 +290,7 @@ public struct OuviView: View {
             Spacer()
             if presentation.hasOriginal {
                 Picker("Transcript version", selection: Binding(get: { presentation.showingOriginal }, set: { presentation.showOriginal($0) })) {
-                    Text("Cleaned").tag(false)
+                    Text("Processed").tag(false)
                     Text("Original").tag(true)
                 }.labelsHidden().pickerStyle(.segmented).frame(width: 150)
             } else if presentation.editorMode == .vim {

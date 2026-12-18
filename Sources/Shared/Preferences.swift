@@ -204,7 +204,7 @@ public final class Preferences: ObservableObject {
     /// Whether an API key is saved for each provider; never the key itself.
     @Published public private(set) var apiKeys: [String: Bool] = [:]
     @Published private(set) var cleanupKey = false
-    /// The saved Speech and Cleanup addresses' key: `saved`, `none` (Custom
+    /// The saved Speech and Post-processing addresses' key: `saved`, `none` (Custom
     /// chose No key), `optional` (Custom, no key needed) or `required`.
     @Published private(set) var keyStatus: String?
     @Published private(set) var cleanupKeyStatus: String?
@@ -305,7 +305,7 @@ public final class Preferences: ObservableObject {
     private func applyKey(_ arguments: [String], cleanup: Bool, input: Data, event: AppEvent) async -> Bool {
         guard let run else { changingKey = false; return false }
         let snapshot = try? settings?.fingerprint()
-        let flags = (cleanup ? ["--cleanup"] : []) + (snapshot == nil ? [] : ["--checked"])
+        let flags = (cleanup ? ["--post-processing"] : []) + (snapshot == nil ? [] : ["--checked"])
         keyFailure = nil
         let exit = await run(arguments + flags, (snapshot ?? Data()) + input) { _ in }
         changingKey = false

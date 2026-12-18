@@ -51,7 +51,7 @@ enum Helper {
                 let path: String, exists: Bool, settings: StoredSettings?, logsDir: String
                 let apiKeys: [String: Bool]
                 let cleanupKey: Bool
-                /// The saved Speech and Cleanup addresses' `Credential.status`.
+                /// The saved Speech and Post-processing addresses' `Credential.status`.
                 let keyStatus: String?
                 let cleanupKeyStatus: String?
                 let presets = StoredSettings.presets
@@ -76,9 +76,9 @@ enum Helper {
             print("""
             ouvi transcribe FILE.wav  (uploads to the saved Speech provider)
             ouvi settings show | settings set [--replace]  (JSON on stdin)
-            ouvi postprocess  (transcript on stdin; requires Cleanup enabled)
-            ouvi key set|remove openai|openrouter|custom [--cleanup]  (key on stdin)
-            ouvi key none custom [--cleanup]  (the saved Custom address takes no key)
+            ouvi postprocess  (transcript on stdin; requires post-processing on)
+            ouvi key set|remove openai|openrouter|custom [--post-processing]  (key on stdin)
+            ouvi key none custom [--post-processing]  (the saved Custom address takes no key)
             \(transcriptsUsage)
             ouvi uninstall --yes  (deletes settings, logs, default transcripts and keys)
             """)
@@ -86,7 +86,8 @@ enum Helper {
             if (3...5).contains(args.count), args[0] == "key", Credential.providers.contains(args[2]) {
                 let settings = try? store.load()
                 var options = args.dropFirst(3)
-                let cleanup = options.first == "--cleanup"
+                // `--cleanup` is the flag’s name from before 1.1; keep it working.
+                let cleanup = ["--post-processing", "--cleanup"].contains(options.first)
                 if cleanup { options = options.dropFirst() }
                 let target = cleanup ? settings?.cleanup : settings?.speech
                 let destination = target.flatMap { $0.provider == args[2] ? $0 : nil } ?? Destination(provider: args[2])

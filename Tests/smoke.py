@@ -220,6 +220,8 @@ def smoke(root, server):
         run(helper, "key", "set", "openai", data=b"speech-only")
         before = len(server.requests)
         run(helper, "postprocess", data=b"um two", error=b"credential_unavailable")
+        run(helper, "key", "set", "openai", "--post-processing", data=b"replaced")
+        # `--cleanup` is the flag's pre-1.1 name and still targets the same key.
         run(helper, "key", "set", "openai", "--cleanup", data=b"text-only")
         run(probe, helper, "cleanup-changed")
         save(**chat)

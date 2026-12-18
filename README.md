@@ -74,27 +74,27 @@ While you dictate into an app, ouvi shows a small pill under the menu bar instea
 
 [![ouvi dictating into Ghostty: a commit message at the shell prompt, then prompts for Codex CLI and Claude Code, each pasted into the terminal and run](docs/media/dictate-into-ghostty.gif)](docs/media/dictate-into-ghostty.mp4)
 
-The clip shows the into-app shortcut in [Ghostty](https://ghostty.org), with cleanup on. It dictates a commit message at the shell prompt, then a prompt for Codex CLI ("Add a subtract function to calc.py."), then one for Claude Code ("Write a test for the add and subtract functions in calc.py."). Each lands in the terminal, and the user presses Return. [Full-quality clip](docs/media/dictate-into-ghostty.mp4).
+The clip shows the into-app shortcut in [Ghostty](https://ghostty.org), with post-processing on. It dictates a commit message at the shell prompt, then a prompt for Codex CLI ("Add a subtract function to calc.py."), then one for Claude Code ("Write a test for the add and subtract functions in calc.py."). Each lands in the terminal, and the user presses Return. [Full-quality clip](docs/media/dictate-into-ghostty.mp4).
 
-> **What was real.** We recorded on a cloud Mac (macOS 27.2) without a microphone. The words were spoken by macOS's `say` command into a virtual audio loopback ([BlackHole](https://github.com/ExistentialAudio/BlackHole)), so ouvi recorded real speech. Transcription and cleanup were real OpenRouter calls: Whisper large-v3 turbo for the shell and Codex prompts, streamed Scribe v2 Realtime for Claude Code, and GPT-4.1 mini for cleanup. Codex (GPT-5.6 Terra) and Claude Code (Haiku 5.5) also ran through OpenRouter and really edited the files. A script pressed the shortcuts and Return, and macOS permissions were granted ahead of time.
+> **What was real.** We recorded on a cloud Mac (macOS 27.2) without a microphone. The words were spoken by macOS's `say` command into a virtual audio loopback ([BlackHole](https://github.com/ExistentialAudio/BlackHole)), so ouvi recorded real speech. Transcription and post-processing were real OpenRouter calls: Whisper large-v3 turbo for the shell and Codex prompts, streamed Scribe v2 Realtime for Claude Code, and GPT-4.1 mini for post-processing. Codex (GPT-5.6 Terra) and Claude Code (Haiku 5.5) also ran through OpenRouter and really edited the files. A script pressed the shortcuts and Return, and macOS permissions were granted ahead of time.
 
 Terminals work the same as other apps. Ghostty exposes its terminal to Accessibility as a text area, so ouvi can tell it has focus. Ghostty's own ⌘V paste worked at the zsh prompt and in both agents. We tested only single-line prompts. Some rough edges:
 
 - **Scribe streaming doesn't type live.** Scribe rewrites earlier words as you speak, so ouvi pastes after Stop. The live preview shows only with the indicator set to Panel in Settings › General. OpenAI-style streaming types live, including into Ghostty.
-- **Cleanup is skipped once words have been typed live**, because ouvi won't rewrite text that's already in your terminal.
+- **Post-processing is skipped once words have been typed live**, because ouvi won't rewrite text that's already in your terminal.
 - **Rebuilding an ad-hoc signed copy breaks the keystroke permission without warning.** If that happens, ouvi asks you to allow it again instead of reporting a paste that never happened.
 
-### Optional transcript cleanup and history
+### Optional transcript post-processing and history
 
 Both start **off**. You can use either without the other.
 
-- In **Settings › Cleanup**, enable **Transcript post-processing** and choose the provider, endpoint and model independently of Speech. The default is `gpt-4.1-mini` on OpenAI or `openai/gpt-4.1-mini` on OpenRouter. Save, then add a key with chat completions access. The same provider at the same address shares a key across both tabs.
-- After Stop, the model removes fillers and corrects punctuation and spoken numbers. Live previews stay raw. Review **Cleaned** and **Original** before copying: models can change meaning. Each version keeps your edits until dismissal. If cleanup fails, you still get the original.
+- In **Settings › Post-processing**, enable **Transcript post-processing** and choose the provider, endpoint and model independently of Speech. The default is `gpt-4.1-mini` on OpenAI or `openai/gpt-4.1-mini` on OpenRouter. Save, then add a key with chat completions access. The same provider at the same address shares a key across both tabs.
+- After Stop, the model removes fillers and corrects punctuation and spoken numbers. Live previews stay raw. Review **Processed** and **Original** before copying: models can change meaning. Each version keeps your edits until dismissal. If post-processing fails, you still get the original.
 - In **Settings › General**, enable **Save transcripts to disk**. Each successful Copy or Cut in review saves exactly what you copied, including edits or just the selection. Dismissing without copying saves nothing. **Browse transcripts…** works even with saving off. Read, copy, reveal in Finder or delete individual files, or confirm **Delete all** for the listed files. Copying the same text twice in a row, or copying from history, doesn't create another file. To fix a transcript in your editor, run `ouvi transcripts edit` (see [Command line](#command-line)); the Transcripts page shows the new text the next time you open it.
 
 ## Privacy
 
-- Audio goes only to Speech. Cleanup sends the finished transcript text, never audio, to its configured provider. Two services may see the content under separate retention policies. Cancel stops delivery to review but can't recall data already sent. Connections use HTTPS (plain HTTP only on loopback). There is no telemetry, automatic retry, redirect or fallback to another provider.
+- Audio goes only to Speech. Post-processing sends the finished transcript text, never audio, to its configured provider. Two services may see the content under separate retention policies. Cancel stops delivery to review but can't recall data already sent. Connections use HTTPS (plain HTTP only on loopback). There is no telemetry, automatic retry, redirect or fallback to another provider.
 - History is plain text, one dated `.txt` file (`0600`) in a private folder (`0700`). The default is `$XDG_STATE_HOME/ouvi/transcripts` or `~/.local/state/ouvi/transcripts`, outside iCloud Drive by default. **Change…** uses `ouvi-transcripts` inside the folder you pick, without changing the parent's permissions or moving past files. Choose a local folder to avoid sync. Spotlight may index files and Time Machine may back them up. Disabling history doesn't delete files or backups. There is no automatic expiry.
 - Review and history mark copies for this Mac only. Local clipboard managers and destination apps can still retain or transmit the text.
 - If a batch upload fails, ouvi keeps that recording in memory. **Try again** resends it with the original settings, which must still match. The provider may have received the first attempt. Success, Dismiss, Cancel, or quitting releases the recording. Streaming keeps no replay copy, so record again if it fails.
@@ -110,11 +110,11 @@ For the full picture, including how to check these claims yourself, see the [sec
 The cask also links the helper as `ouvi`:
 
 ```sh
-ouvi transcribe meeting.wav       # speech only, no cleanup or history
-ouvi postprocess < draft.txt      # send text only, requires Cleanup enabled
+ouvi transcribe meeting.wav       # speech only, no post-processing or history
+ouvi postprocess < draft.txt      # send text only, requires post-processing on
 ouvi settings show                # print settings as JSON
 ouvi key set openai < key.txt     # store a key from stdin
-ouvi key set openrouter --cleanup < key.txt  # target the saved Cleanup address
+ouvi key set openrouter --post-processing < key.txt  # the saved Post-processing address
 ouvi key none custom              # the saved Custom address takes no key
 ouvi transcripts list              # saved transcripts, newest first, numbered
 ouvi transcripts edit 2            # open number 2 in $VISUAL, $EDITOR or vi

@@ -1,14 +1,14 @@
 # Security and privacy audit
 
 Original review: `f1a3f9e` and the 0.1.1 Homebrew cask. Updated 2026-12-18
-for transcript storage, cleanup and endpoint overrides in this source tree.
+for transcript storage, post-processing and endpoint overrides in this source tree.
 These features are not in 0.1.1.
 
 **Short version:** ouvi is plain Swift that uses only Apple's own frameworks.
 It has no third-party code. It sends your audio to one place: the speech-to-text
 provider you set up (OpenAI, OpenRouter, or a Custom address). It sends no
 analytics or crash reports, has no updater, and never saves recordings.
-Sending transcript text for cleanup and saving text to disk are separate
+Sending transcript text for post-processing and saving text to disk are separate
 choices. Both default to off, including for existing settings files.
 
 This is a source review, not a penetration test or a network capture on a
@@ -42,9 +42,9 @@ Only the helper makes provider requests, using the destinations you configure.
 | You speak, with **Stream audio** on | The same audio in small pieces as you talk, then a final "done" message | The provider's live-transcription address |
 | **Send vocabulary to provider** is on | Your vocabulary list, as a hint next to the audio | Same request |
 | You click **Check streaming with OpenRouter**, or stream with an OpenRouter model ouvi doesn't list | Your OpenRouter key, to ask which models can stream | Speech's realtime address plus `/models` |
-| Cleanup is on and a nonempty transcript returns after Stop, or you invoke `ouvi postprocess` | Finished text, a fixed editing instruction, model ID and configured key. No audio, live preview or separate vocabulary list. | Cleanup's base URL plus `/chat/completions` |
+| Post-processing is on and a nonempty transcript returns after Stop, or you invoke `ouvi postprocess` | Finished text, a fixed editing instruction, model ID and configured key. No audio, live preview or separate vocabulary list. | Post-processing's base URL plus `/chat/completions` |
 
-Speech and Cleanup choose independently. The default addresses are:
+Speech and Post-processing choose independently. The default addresses are:
 
 - **OpenAI:** `https://api.openai.com/v1`
 - **OpenRouter:** `https://openrouter.ai/api/v1`, and `https://openrouter.ai/api/alpha/realtime` for streaming
@@ -57,11 +57,11 @@ loopback HTTP). Check the host before saving. An override can point to a
 different operator, even if the preset name stays the same.
 
 The app sends a settings fingerprint on its private pipe. The helper checks
-it before uploading, streaming or cleaning. Editing Cleanup mid-recording
+it before uploading, streaming or post-processing. Editing Post-processing mid-recording
 can't redirect that recording. Cancel invalidates the review session before
-interrupting the helper. It can't recall content already sent. If cleanup
+interrupting the helper. It can't recall content already sent. If post-processing
 fails, the original remains available; no other model is tried by ouvi.
-A reply much longer than the dictation counts as a failed cleanup, since it
+A reply much longer than the dictation counts as a failed post-processing request, since it
 is likely an answer to the dictation and not an edit of it.
 The two services can retain content independently. An editing prompt can't
 guarantee fidelity, so compare versions before copying.
@@ -120,7 +120,7 @@ available. No expiry runs. Files are not encrypted by ouvi. Other processes
 running as you may read them. A chosen folder can sync, Spotlight may index
 files and Time Machine may retain copies after deletion.
 
-The logs do show when and how long you dictated, when cleanup ran, when a
+The logs do show when and how long you dictated, when post-processing ran, when a
 transcript was saved or deleted, and which errors you hit.
 
 Keys reach the helper through a pipe, never through command-line arguments,
@@ -217,7 +217,7 @@ security find-generic-password -s com.mattjmcnaughton.ouvi.api-key  # names only
 `bash bundle.sh`, `bash Tests/unit.sh`, then `python3 Tests/smoke.py` with
 a throwaway unlocked Keychain. The smoke test checks the
 signature and linkage. It also runs uploads, streaming, Cancel, and error
-handling, endpoint-bound keys and text-only cleanup against a stand-in provider on your own Mac, and checks that errors
+handling, endpoint-bound keys and text-only post-processing against a stand-in provider on your own Mac, and checks that errors
 never echo the provider's reply.
 
 What these checks don't cover: CI runs on hosted Macs without a real

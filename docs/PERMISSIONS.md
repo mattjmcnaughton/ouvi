@@ -127,7 +127,7 @@ a Custom address.
 lets this build read the key until the next update. **Allow** works only once.
 
 **If you clicked Deny.** ouvi shows **Check your API key**. Record again to get
-the prompt again, or replace the key in **Settings › Speech** (or **Cleanup**).
+the prompt again, or replace the key in **Settings › Speech** (or **Post-processing**).
 
 **How to check or revoke it.** Open the **Keychain Access** app and search for
 `com.mattjmcnaughton.ouvi`. The **Access Control** tab of each item lists the
@@ -135,7 +135,7 @@ apps that may read it. To delete keys, use **Remove** in ouvi's Settings, or
 from Terminal:
 
 ```sh
-ouvi key remove openai          # or openrouter, custom; add --cleanup for the Cleanup key
+ouvi key remove openai          # or openrouter, custom; add --post-processing for that tab's key
 ouvi key none custom            # the saved Custom address takes no key
 ouvi uninstall --yes            # removes every key ouvi saved, plus settings and logs
 ```

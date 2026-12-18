@@ -30,7 +30,7 @@ struct IndicatorContent: Equatable {
         case .transcribing:
             (glyph, label, detail, spoken) = (.working, "Transcribing…", nil, "Transcribing")
         case .cleaning:
-            (glyph, label, detail, spoken) = (.working, "Cleaning up…", nil, "Cleaning up")
+            (glyph, label, detail, spoken) = (.working, "Post-processing…", nil, "Post-processing")
         case .delivered:
             // Pasted or typed: either way the text is in the app now.
             let done = destination.map { "Inserted into \($0)" } ?? "Inserted"

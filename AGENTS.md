@@ -19,7 +19,7 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   that owns all provider networking (OpenAI, OpenRouter, or a custom
   OpenAI-compatible URL over HTTPS or loopback HTTP; optional streaming
   WebSockets; an optional endpoint override for the OpenAI and OpenRouter
-  presets; opt-in transcript cleanup through `chat/completions`, with its own
+  presets; opt-in transcript post-processing (internally "cleanup") through `chat/completions`, with its own
   provider, endpoint, and model), config validation
   (`~/.config/ouvi/config.json`, `0600` in a `0700` directory, honoring
   `XDG_CONFIG_HOME`), Keychain access (`com.mattjmcnaughton.ouvi.api-key`,
@@ -165,7 +165,7 @@ directly. They cover the review editor, shortcut parsing, dictation
 cancellation and late-result races (through controlled `DictationRequest` and
 `NativeCapture` substitutes), capture conversion, in-memory WAV/M4A batch
 encoding and format selection, presentation state, first-run setup,
-preferences against a scripted helper, logs, the cleanup stage (cancellation,
+preferences against a scripted helper, logs, the post-processing stage (cancellation,
 denial, and its log events), the transcript store (what Copy saves, private
 modes, deleting only its own files, and editing in place), and the recording
 indicator (what it says per stage, where it is placed, and which shortcut uses
