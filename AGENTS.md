@@ -92,8 +92,8 @@ build/test tool. Agreed starting set:
   `Resources/AppIcon.svg` with the system `sips` and `iconutil`. Run it only
   after editing the SVG, then inspect and commit the result; `bundle.sh` copies
   the committed file and never renders it.
-- Release: `ditto` and `shasum` on macOS, and the runner's preinstalled `gh`
-  to create the GitHub release.
+- Release: `ditto`, `hdiutil` and `shasum` on macOS, and the runner's
+  preinstalled `gh` to create the GitHub release.
 - Test: XCTest from the selected Xcode (`xcrun swiftc` and `xcrun xctest`) for
   `Tests/unit.sh`; `python3` (stdlib only) for `Tests/smoke.py` and
   `Tests/fake_provider.py`, plus `otool` and `security` (for a throwaway
@@ -176,14 +176,19 @@ rather than claiming an immutable OS pin.
 1. `package` (`macos-26`, runner default Xcode, so macOS 26 and later get
    Liquid Glass) builds with `OUVI_VERSION=X.Y.Z`, runs `Tests/unit.sh` and
    `Tests/smoke.py`, and packages `ouvi-X.Y.Z.zip` with
-   `ditto -c -k --keepParent .build/ouvi.app` plus `ouvi-X.Y.Z.zip.sha256`
-   (`shasum -a 256` format).
-2. `verify` (`macos-15` and `macos-26`) checks the checksum, that `ouvi.app` is
-   the zip's only root entry, the version and bundle identifier, the seal, a
-   macOS 15.3 deployment target, and that the helper runs through a symlink as
-   the cask's `binary` link runs it.
+   `ditto -c -k --keepParent .build/ouvi.app` and `ouvi-X.Y.Z.dmg` (`hdiutil`;
+   `ouvi.app` plus an `Applications` link), each with a `.sha256` file
+   (`shasum -a 256` format). It then runs `Tests/check-release.sh` on them.
+2. `verify` (`macos-15`) runs `Tests/check-release.sh` again on the oldest
+   supported macOS. It checks both checksums, that `ouvi.app` is the zip's only
+   root entry, the version and bundle identifier, the seal, a macOS 15.3
+   deployment target, that the helper runs through a symlink as the cask's
+   `binary` link runs it, and the DMG's contents and seal. The macOS 26 check
+   runs inside `package` because a second `macos-26` job can wait for a runner
+   until GitHub cancels it, as happened to v0.1.2.
 3. `publish` (`ubuntu-24.04`) creates GitHub release `vX.Y.Z` titled
-   `ouvi X.Y.Z` with both files and notes that end in ``sha256 `<hash>` ``.
+   `ouvi X.Y.Z` with all four files and notes that end in
+   ``sha256 `<zip hash>` ``, after a ``DMG sha256 `<hash>` `` line.
 
 The cask in `mattjmcnaughton/homebrew-tap` downloads
 `releases/download/vX.Y.Z/ouvi-X.Y.Z.zip` and installs `ouvi.app` from its
@@ -191,7 +196,7 @@ root, so keep that name and layout. This repository does not write the cask: a
 separate process reads the checksum from the `.sha256` asset (or the notes'
 last line, or the asset's GitHub digest) and updates `version` and `sha256`.
 To cut a release, tag a commit on `main` that passed CI and push the tag
-(`git tag v0.1.2 && git push origin v0.1.2`). A failed run creates no release;
+(`git tag v1.0.0 && git push origin v1.0.0`). A failed run creates no release;
 delete and re-push the tag after fixing it. Edit the notes afterwards to add a
 summary of what changed.
 

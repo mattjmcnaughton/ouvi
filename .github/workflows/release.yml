@@ -2,9 +2,9 @@ name: Release
 
 # On a version tag (vX.Y.Z): build ouvi.app stamped with that version on macOS 26
 # (so macOS 26 and later get Liquid Glass), run the unit and loopback smoke
-# tests, package ouvi-X.Y.Z.zip with ditto and its SHA-256, check the zip on
-# macOS 15 and 26, then publish both files as GitHub release vX.Y.Z. Only the
-# publish job can write. The Homebrew cask is not written here: a separate
+# tests, package ouvi-X.Y.Z.zip (ditto) and ouvi-X.Y.Z.dmg (hdiutil) with their
+# SHA-256 files, check both on macOS 26 and 15, then publish them as GitHub
+# release vX.Y.Z. Only the publish job can write. The Homebrew cask is not written here: a separate
 # process reads the checksum from the release (the .sha256 asset, the last line
 # of the notes, or the asset's digest) and updates mattjmcnaughton/homebrew-tap.
 on:
@@ -57,16 +57,25 @@ jobs:
           security list-keychains -d user -s "$keychain"
           security default-keychain -s "$keychain"
           python3 Tests/smoke.py
-      - name: Package the zip and its checksum
+      - name: Package the zip, the DMG and their checksums
         run: |
           zip="ouvi-$OUVI_VERSION.zip"
-          mkdir "$RUNNER_TEMP/release"
+          dmg="ouvi-$OUVI_VERSION.dmg"
+          mkdir "$RUNNER_TEMP/release" "$RUNNER_TEMP/dmg"
           # --keepParent puts ouvi.app at the zip's root, where the cask's `app` stanza expects it.
           ditto -c -k --keepParent .build/ouvi.app "$RUNNER_TEMP/release/$zip"
+          # The DMG holds the app and an Applications link to drag it onto.
+          ditto .build/ouvi.app "$RUNNER_TEMP/dmg/ouvi.app"
+          ln -s /Applications "$RUNNER_TEMP/dmg/Applications"
+          hdiutil create -quiet -volname "ouvi $OUVI_VERSION" -srcfolder "$RUNNER_TEMP/dmg" -fs HFS+ \
+            -format ULFO "$RUNNER_TEMP/release/$dmg"
           cd "$RUNNER_TEMP/release"
           shasum -a 256 "$zip" > "$zip.sha256"
-          cat "$zip.sha256"
+          shasum -a 256 "$dmg" > "$dmg.sha256"
+          cat ./*.sha256
           ls -l
+      - name: Check the zip and DMG on macOS 26
+        run: bash Tests/check-release.sh "$RUNNER_TEMP/release" "$OUVI_VERSION"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ouvi-${{ github.ref_name }}
@@ -75,54 +84,33 @@ jobs:
           retention-days: 7
 
   verify:
-    name: Check zip on ${{ matrix.os }}
+    # The package job already checked these files on macOS 26; this checks
+    # them on the oldest supported macOS. One extra macOS runner, not two, so a
+    # starved macos-26 queue can't stop the release (v0.1.2 failed that way).
+    name: Check zip and DMG on macOS 15
     needs: package
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, macos-26]
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-15
     timeout-minutes: 10
     defaults:
       run:
         shell: bash
     steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ouvi-${{ github.ref_name }}
           path: ${{ runner.temp }}/release
-      - name: Extract and smoke the zip as Homebrew would install it
-        run: |
-          fail() { echo "::error::$*"; exit 1; }
-          version=${GITHUB_REF_NAME#v}
-          sw_vers
-          cd "$RUNNER_TEMP/release"
-          shasum -a 256 -c "ouvi-$version.zip.sha256" || fail 'checksum mismatch'
-          scratch=$(mktemp -d)
-          mkdir "$scratch/apps" "$scratch/bin" "$scratch/home"
-          ditto -x -k "ouvi-$version.zip" "$scratch/apps"
-          [ "$(ls -A "$scratch/apps")" = ouvi.app ] || fail "zip root is not just ouvi.app: $(ls -A "$scratch/apps")"
-          app="$scratch/apps/ouvi.app"
-          plist="$app/Contents/Info.plist"
-          [ "$(plutil -extract CFBundleShortVersionString raw -o - "$plist")" = "$version" ] || fail 'app version differs from the tag'
-          [ "$(plutil -extract CFBundleIdentifier raw -o - "$plist")" = com.mattjmcnaughton.ouvi ] || fail 'unexpected bundle identifier'
-          codesign --verify --deep --strict "$app" || fail 'app seal does not verify'
-          for binary in "$app/Contents/MacOS/ouvi" "$app/Contents/Helpers/ouvi"; do
-            minos=$(otool -l "$binary" | awk '/LC_BUILD_VERSION/ { found = 1 } found && $1 == "minos" { print $2; exit }')
-            [ "$minos" = 15.3 ] || fail "$binary targets macOS $minos, not 15.3"
-          done
-          # The cask links the helper into a bin directory as `ouvi`.
-          ln -s "$app/Contents/Helpers/ouvi" "$scratch/bin/ouvi"
-          env -i HOME="$scratch/home" PATH="$scratch/bin:/usr/bin:/bin" ouvi --help | grep -q '^ouvi transcribe' ||
-            fail 'helper did not run through the bin link'
-          echo "ouvi-$version.zip holds a sealed ouvi.app $version whose helper runs on $(sw_vers -productVersion)."
+      - name: Check the zip as Homebrew installs it and the DMG as Finder mounts it
+        run: bash Tests/check-release.sh "$RUNNER_TEMP/release" "${GITHUB_REF_NAME#v}"
 
   publish:
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # The only job that can write: it creates the release and uploads the files
-    # the package job built and the verify jobs checked.
+    # the package job built and checked and the verify job checked again.
     permissions:
       contents: write
     defaults:
@@ -139,10 +127,12 @@ jobs:
         run: |
           version=${GITHUB_REF_NAME#v}
           zip="ouvi-$version.zip"
+          dmg="ouvi-$version.dmg"
           cd "$RUNNER_TEMP/release"
-          sha256sum -c "$zip.sha256"
+          sha256sum -c "$zip.sha256" "$dmg.sha256"
           sha=$(cut -d ' ' -f 1 "$zip.sha256")
-          [[ $sha =~ ^[0-9a-f]{64}$ ]] || { echo "::error::bad checksum file"; exit 1; }
+          dmg_sha=$(cut -d ' ' -f 1 "$dmg.sha256")
+          [[ $sha =~ ^[0-9a-f]{64}$ && $dmg_sha =~ ^[0-9a-f]{64}$ ]] || { echo "::error::bad checksum file"; exit 1; }
           cat > notes.md <<EOF
           Install with Homebrew:
 
@@ -150,9 +140,14 @@ jobs:
           brew install --cask mattjmcnaughton/tap/ouvi
           \`\`\`
 
+          Or download \`$dmg\`, open it, and drag ouvi to Applications.
+
           ouvi is ad-hoc signed and not notarized, so macOS blocks the first launch. Open it once, then go to System Settings › Privacy & Security, click Open Anyway, confirm Open Anyway, and enter your Mac password. Or run \`xattr -dr com.apple.quarantine /Applications/ouvi.app\` before opening it.
+
+          DMG sha256 \`$dmg_sha\`
 
           sha256 \`$sha\`
           EOF
-          gh release create "$GITHUB_REF_NAME" "$zip" "$zip.sha256" -R "$GITHUB_REPOSITORY" \
+          # The cask process reads the zip's checksum from the notes' last line.
+          gh release create "$GITHUB_REF_NAME" "$zip" "$zip.sha256" "$dmg" "$dmg.sha256" -R "$GITHUB_REPOSITORY" \
             --verify-tag --title "ouvi $version" --notes-file notes.md
