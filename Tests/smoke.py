@@ -118,6 +118,9 @@ def smoke(root, server):
     save(b"config_invalid: transcripts folder", transcripts_dir="../relative")
     save(b"config_invalid: provider or base URL", cleanup_base_url="http://example.org/v1")
     save(b"config_invalid: model", cleanup_model="bad model")
+    # Into-app delivery stays off unless set, and its chord must be valid and unique.
+    for chord in ("ctrl+option+space", "space"):
+        save(b"config_invalid: settings", paste_shortcut=chord)
     save()
     run(helper, "postprocess", data=b"off", error=b"configuration")
     config = root / "config/ouvi/config.json"

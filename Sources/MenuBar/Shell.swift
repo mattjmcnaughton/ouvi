@@ -21,10 +21,14 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
     private let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/ouvi")
     private lazy var dictation = DictationController(presentation: presentation,
         makeRequest: { [unowned self] in
-            HelperRequest(settings: preferences.settings, helper: helper) { [presentation, id = presentation.requestID] text in
+            HelperRequest(settings: preferences.settings, helper: helper, preview: { [presentation, id = presentation.requestID] text in
                 guard presentation.requestID == id, presentation.stage == .recording else { return }
                 presentation.livePreview = text
-            }
+            }, appended: { [presentation, id = presentation.requestID, delivery] text in
+                // Typed while recording and transcribing; never after Cancel.
+                guard presentation.requestID == id, [.recording, .transcribing].contains(presentation.stage) else { return }
+                delivery?.append(text)
+            })
         },
         permission: { await MicrophoneCapture.requestPermission() },
         makeCapture: { MicrophoneCapture(sink: $0, event: $1) }, log: appLog)
@@ -44,6 +48,11 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
     /// The frontmost application when a shortcut started the request.
     private var previousApp: NSRunningApplication?
     private var gesture = ShortcutGesture()
+    private var pasteGesture = ShortcutGesture()
+    /// The into-app shortcut's request, for typing streamed text; else nil.
+    private var delivery: AppDelivery?
+    /// The registered into-app chord, when it is on.
+    private var pasteDisplay: String?
     private var shortcuts: GlobalShortcuts?
     /// Invalidates a pending timed hide.
     private var hideGeneration = 0
@@ -364,28 +373,30 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
               let record = settings.flatMap({ Shortcut($0.recordShortcut) }) ?? Shortcut(Shortcut.defaultRecord),
               let cancel = settings.flatMap({ Shortcut($0.cancelShortcut) }) ?? Shortcut(Shortcut.defaultCancel)
         else { return }
-        let failed = shortcuts.register(record: record, cancel: cancel)
+        let paste = settings?.pasteShortcut.flatMap(Shortcut.init)
+        let failed = shortcuts.register(record: record, cancel: cancel, paste: paste)
         registered = PanelShortcuts(record: record.display, cancel: cancel.display)
+        pasteDisplay = paste?.display
         if panelShown { surface.rootView = surface.rootView.inPanel(registered) }
         // Review's Copy all and Dismiss: the same view in the popover and panel.
         surface.rootView = surface.rootView.reviewing(ReviewShortcuts(settings))
-        logRegistration(record: record, cancel: cancel, failed: failed)
+        logRegistration(record: record, cancel: cancel, paste: paste, failed: failed)
         preferences.report(shortcutIssue: failed.isEmpty ? nil
             : failed.map(\.display).joined(separator: " and ")
                 + (failed.count == 1 ? " is" : " are") + " in use by another app")
     }
 
     /// Which shortcut failed, never its chord or the OS status.
-    private func logRegistration(record: Shortcut, cancel: Shortcut, failed: [Shortcut]) {
+    private func logRegistration(record: Shortcut, cancel: Shortcut, paste: Shortcut?, failed: [Shortcut]) {
         // The launch-time default registration runs before the logs folder is
         // known; the one after the settings read (which follows it) is logged.
         guard launchLogged else { return }
-        let which = failed.map { $0 == record ? "record" : "cancel" }
-        let key = [record.display, cancel.display] + which
+        let which = failed.map { $0 == record ? "record" : $0 == cancel ? "cancel" : "paste" }
+        let key = [record.display, cancel.display, paste?.display ?? ""] + which
         guard key != loggedRegistration else { return }
         loggedRegistration = key
         for stage in which { appLog.record(.shortcutRegistrationFailed, AppLogFields(stage: stage)) }
-        appLog.record(.shortcutsRegistered, AppLogFields(count: 2 - which.count))
+        appLog.record(.shortcutsRegistered, AppLogFields(count: (paste == nil ? 2 : 3) - which.count))
     }
 
     private func shortcut(_ name: ShortcutName, pressed: Bool) {
@@ -393,7 +404,7 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
         switch name {
         case .cancel:
             if pressed, stage.active { dictation.cancel() }
-        case .record:
+        case .record, .paste:
             let phase: ShortcutGesture.Phase
             switch stage {
             case .ready, .cancelled, .noSpeech: phase = .idle
@@ -402,8 +413,14 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
             default: phase = .other // Transcribing, review or an issue: never lose text.
             }
             let now = ProcessInfo.processInfo.systemUptime
-            switch pressed ? gesture.press(at: now, phase: phase) : gesture.release(at: now, phase: phase) {
-            case .start: startFromShortcut()
+            let action: ShortcutGesture.Action
+            if name == .paste {
+                action = pressed ? pasteGesture.press(at: now, phase: phase) : pasteGesture.release(at: now, phase: phase)
+            } else {
+                action = pressed ? gesture.press(at: now, phase: phase) : gesture.release(at: now, phase: phase)
+            }
+            switch action {
+            case .start: startFromShortcut(intoApp: name == .paste)
             case .stop: dictation.stop()
             case .cancel: dictation.cancel()
             case .nothing: break
@@ -412,14 +429,39 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// The Record button's path, shown in the panel instead of the popover.
-    private func startFromShortcut() {
+    /// Into the app: the text field focused now is the only place the text
+    /// may go, and only if it still has focus when the text arrives.
+    private func startFromShortcut(intoApp: Bool = false) {
         let front = NSWorkspace.shared.frontmostApplication
         previousApp = front?.processIdentifier == NSRunningApplication.current.processIdentifier ? nil : front
         // The panel covers the microphone prompt's case; never reopen the popover.
         microphonePromptExpected = false
         preferences.close()
+        delivery = nil
+        var destination: String?
+        if intoApp {
+            let target = AutoPaste.focusedTextField()
+            if case .failure(let refusal) = target, refusal != .noTextField {
+                // Nothing is recorded: no permission yet, or a password field.
+                appLog.record(.pasteSkipped, AppLogFields(stage: refusal.rawValue))
+                if refusal == .accessibility { AutoPaste.requestTrust() }
+                showPanel()
+                presentation.show(issue: refusal == .accessibility ? .accessibilityPermission : .secureInput)
+                return
+            }
+            let delivery = AppDelivery(target)
+            self.delivery = delivery
+            let live = preferences.settings.map { $0.useStreaming && $0.provider != "openrouter" } ?? false
+            destination = delivery.appName.map { live ? "Types into \($0) as you speak." : "Pastes into \($0) when done." }
+                ?? "No text field has focus, so this opens for review."
+        }
         showPanel()
-        dictation.record(source: .shortcut)
+        if let registered {
+            let display = intoApp ? (pasteDisplay ?? registered.record) : registered.record
+            surface.rootView = surface.rootView.inPanel(PanelShortcuts(record: display, cancel: registered.cancel,
+                                                                       destination: destination))
+        }
+        dictation.record(source: .shortcut, delivery: delivery)
     }
 
     private func showPanel() {

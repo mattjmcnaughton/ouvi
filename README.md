@@ -53,11 +53,14 @@ You only do this once per install. macOS then asks for microphone access the fir
 | Action | Shortcut |
 | --- | --- |
 | Record from any app | Hold ⌃⌥Space |
+| Dictate into the focused app (off until turned on) | Hold ⌃⌥⇧Space |
 | Cancel | ⌃⌥Esc |
 | Copy all (in review) | ⌘⇧C |
 | Dismiss (in review) | ⌘⇧D |
 
-You can change these in Settings › Shortcuts. The review box is editable, with an optional Vim mode, and copying is always an explicit click or shortcut. ouvi never pastes into other apps by itself.
+You can change these in Settings › Shortcuts. The review box is editable, with an optional Vim mode, and copying is always an explicit click or shortcut.
+
+**Dictating into apps is off by default.** Turn on **Dictate into apps** in Settings › Shortcuts to get a second shortcut that puts the transcript straight into the text field you were typing in. It needs Accessibility permission, which ouvi asks for only then. ouvi remembers the field that had focus when you pressed the shortcut. If that field still has focus when the text is ready, ouvi pastes with ⌘V and puts your clipboard back. With streaming on and an OpenAI-style provider, it types your words as they arrive instead. If focus moved, a password field is active, or no text field had focus, nothing goes into the app and the transcript opens for review with the reason. ouvi never presses Return.
 
 ### Optional transcript cleanup and history
 

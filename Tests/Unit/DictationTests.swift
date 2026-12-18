@@ -130,6 +130,72 @@ final class DictationTests: XCTestCase {
         }
     }
 
+    /// Into-app delivery: delivered transcripts skip review; a refused one
+    /// lands in review with the reason, and never in the app.
+    @MainActor
+    func testIntoAppDeliveryPastesOrFallsBackToReviewWithAReason() async throws {
+        for refusal in [nil, PasteRefusal.focusMoved] {
+            let model = Presentation()
+            let request = ControlledRequest()
+            var pasted: [String] = []
+            let delivery = AppDelivery(appName: "TextEdit", check: { refusal }, type: { _ in XCTFail("typed") },
+                                       paste: { pasted.append($0); return nil })
+            let controller = DictationController(presentation: model, makeRequest: { request },
+                permission: { true }, makeCapture: { _, _ in ControlledCapture() })
+            controller.record(source: .shortcut, delivery: delivery)
+            try await wait { request.admission != nil }
+            request.admission?.resume(returning: Self.standard)
+            try await wait { model.stage == .recording }
+            controller.stop()
+            try await wait { request.result != nil }
+            request.result?.resume(returning: "Into the app.")
+            try await wait { model.stage != .transcribing }
+            if refusal == nil {
+                XCTAssertEqual(pasted, ["Into the app."])
+                XCTAssertEqual(model.stage, .ready)
+                XCTAssertNil(model.transcript)
+            } else {
+                XCTAssertEqual(pasted, [], "a moved focus never receives the paste")
+                XCTAssertEqual(model.stage, .fallback)
+                XCTAssertEqual(model.transcript, "Into the app.")
+                XCTAssertEqual(model.pasteNote, PasteRefusal.focusMoved.note)
+            }
+        }
+    }
+
+    /// Streamed deltas are typed as they arrive; the final transcript types
+    /// only what is missing, and typing stops for good once focus moves.
+    @MainActor
+    func testStreamedTypingCompletesOnlyTheRemainderAndStopsWhenFocusMoves() {
+        var focused = true
+        var typed = "", pasted: [String] = []
+        let delivery = AppDelivery(appName: "Notes", check: { focused ? nil : .focusMoved },
+                                   type: { typed += $0 }, paste: { pasted.append($0); return nil })
+        delivery.append("Meet at ")
+        delivery.append("the ferry ")
+        XCTAssertNil(delivery.finish("Meet at the ferry terminal."))
+        XCTAssertEqual(typed, "Meet at the ferry terminal.")
+        XCTAssertEqual(pasted, [], "streamed text is completed by typing, not pasted again")
+        delivery.append(" late delta")
+        XCTAssertEqual(typed, "Meet at the ferry terminal.", "nothing is typed after the final transcript")
+
+        typed = ""
+        let revised = AppDelivery(appName: "Notes", check: { nil }, type: { typed += $0 }, paste: { _ in nil })
+        revised.append("Meat at ")
+        XCTAssertEqual(revised.finish("Meet at nine."), .differs, "never types over a revised prefix")
+
+        typed = ""
+        let moving = AppDelivery(appName: "Notes", check: { focused ? nil : .focusMoved },
+                                 type: { typed += $0 }, paste: { _ in nil })
+        moving.append("One ")
+        focused = false
+        moving.append("two ")
+        focused = true
+        moving.append("three ")
+        XCTAssertEqual(typed, "One ", "typing never resumes after focus moved away")
+        XCTAssertEqual(moving.finish("One two three."), .focusMoved)
+    }
+
     @MainActor
     func testCancelDuringAdmissionNeverStartsCaptureAndLateResultNeverCopies() async throws {
         let model = Presentation()

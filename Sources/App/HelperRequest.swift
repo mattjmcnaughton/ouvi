@@ -6,6 +6,8 @@ final class HelperRequest: DictationRequest {
     let settings: StoredSettings?
     private let helper: URL
     private let preview: @MainActor @Sendable (String) -> Void
+    /// Streamed text appended to the transcript so far (OpenAI's realtime deltas).
+    private let appended: @MainActor @Sendable (String) -> Void
     private nonisolated let live: (stream: AsyncStream<Data>, continuation: AsyncStream<Data>.Continuation)?
     private var streamTask: Task<String, Error>?
     private nonisolated let pcm = OSAllocatedUnfairLock(initialState: Data())
@@ -14,10 +16,12 @@ final class HelperRequest: DictationRequest {
     private var uploadInput: Data?
     var canRetry: Bool { uploadInput != nil }
 
-    init(settings: StoredSettings?, helper: URL, preview: @escaping @MainActor @Sendable (String) -> Void) {
+    init(settings: StoredSettings?, helper: URL, preview: @escaping @MainActor @Sendable (String) -> Void,
+         appended: @escaping @MainActor @Sendable (String) -> Void = { _ in }) {
         self.settings = settings
         self.helper = helper
         self.preview = preview
+        self.appended = appended
         live = settings?.useStreaming == true ? AsyncStream<Data>.makeStream() : nil
     }
 
@@ -56,12 +60,14 @@ final class HelperRequest: DictationRequest {
 
     func result() async throws -> String {
         if let live, let settings {
-            let task = Task { [helper, preview] in
+            let task = Task { [helper, preview, appended] in
                 let output = OSAllocatedUnfairLock(initialState: "")
                 let run = Preferences.helper(helper, audio: live.stream)
                 let exit = await run(["stream"], try settings.fingerprint()) { line in
                     if line.hasPrefix("~"), let text = try? JSONDecoder().decode(String.self, from: Data(line.dropFirst().utf8)) {
                         Task { @MainActor in preview(text) }
+                    } else if line.hasPrefix("+"), let text = try? JSONDecoder().decode(String.self, from: Data(line.dropFirst().utf8)) {
+                        Task { @MainActor in appended(text) }
                     } else { output.withLock { $0 = line } }
                 }
                 try Task.checkCancellation()

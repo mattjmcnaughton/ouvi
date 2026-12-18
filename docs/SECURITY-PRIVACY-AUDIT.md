@@ -128,13 +128,19 @@ so they don't appear in process lists.
 
 ## What macOS permissions it asks for
 
-- **Microphone.** This is the only permission ouvi asks for, the first time you
-  record. It records only after you press Record or the record shortcut,
+- **Microphone.** ouvi asks for this the first time you record. It records only after you press Record or the record shortcut,
   fills in its menu bar icon while recording, and stops after five
   minutes.
-- **No Accessibility, Input Monitoring, or Screen Recording.** The global
-  shortcuts use a macOS hotkey API that needs none of these. ouvi can't read
-  other apps' text or type into them.
+- **No Input Monitoring or Screen Recording.** The global shortcuts use a
+  macOS hotkey API that needs neither.
+- **Accessibility only if you turn on Dictate into apps.** It is off by
+  default, and ouvi doesn't ask for Accessibility until you turn it on. With
+  it, ouvi asks macOS which text field has focus, and whether it is a password
+  field, when you press the into-app shortcut and again before it pastes or
+  types. It never reads the field's text. It presses ⌘V or types the
+  transcript, never Return. Note that Accessibility itself is broad: macOS
+  lets any app holding it read and control other apps, so turning it on
+  means trusting this build of ouvi with that.
 - **Open at login is off** until you turn it on in Settings. It then appears
   in System Settings › General › Login Items.
 
@@ -144,7 +150,11 @@ these, including the Gatekeeper and Keychain prompts after an update.
 ## Clipboard
 
 ouvi writes to the clipboard only when you click Copy, Cut, or Copy all, or
-use their shortcuts. It never pastes into other apps or presses Return for you.
+use their shortcuts, or, if you turned on Dictate into apps, for the moment
+it pastes a transcript. That paste marks the text this Mac only and
+transient, and half a second later puts back what you had copied, unless
+something else wrote to the clipboard first. Password managers' concealed
+copies are not saved or written back. It never presses Return for you.
 
 Review and history request **this Mac only** (`currentHostOnly`) to disable
 Universal Clipboard sharing. Clipboard managers and the app you paste

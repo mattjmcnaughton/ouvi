@@ -178,10 +178,14 @@ func stream(_ settings: StoredSettings, key: String?) async throws -> String {
     while true {
         let event = try await socket.event()
         let kind = event[scribe ? "message_type" : "type"] as? String
+        // OpenAI's deltas only ever append, so they can be typed as they come;
+        // Scribe's partials are revised and never are.
+        var appended: String?
         if scribe && kind == "partial_transcript", let text = event["text"] as? String {
             partial = text
         } else if !scribe && kind == "conversation.item.input_audio_transcription.delta", let delta = event["delta"] as? String {
             partial += delta
+            appended = delta
         } else if kind == (scribe ? "committed_transcript" : "conversation.item.input_audio_transcription.completed"),
                   let text = event[scribe ? "text" : "transcript"] as? String {
             committed += text
@@ -197,6 +201,11 @@ func stream(_ settings: StoredSettings, key: String?) async throws -> String {
         var line = Data([126])
         line.append(try JSONEncoder().encode(String(preview.suffix(160))))
         line.append(10)
+        if let appended, !appended.isEmpty {
+            line.append(43) // "+": text appended to the transcript so far
+            line.append(try JSONEncoder().encode(appended))
+            line.append(10)
+        }
         try FileHandle.standardOutput.write(contentsOf: line)
     }
 }

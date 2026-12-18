@@ -1,14 +1,15 @@
 import AppKit
 import Carbon.HIToolbox
 
-enum ShortcutName: UInt32 { case record = 1, cancel = 2 }
+enum ShortcutName: UInt32 { case record = 1, cancel = 2, paste = 3 }
 
 /// "ouvi": marks this app's hot keys in Carbon events.
 private let hotKeySignature: OSType = 0x6F75_7669
 
-/// The record and cancel shortcuts, through Carbon's hot-key API. It needs no
-/// Accessibility or Input Monitoring permission, sees only these two chords,
-/// and reports both press and release to this app; it never reads other keys.
+/// The record, cancel and (when on) into-app shortcuts, through Carbon's
+/// hot-key API. It needs no Accessibility or Input Monitoring permission, sees
+/// only these chords, and reports both press and release to this app; it
+/// never reads other keys.
 @MainActor
 final class GlobalShortcuts {
     private var refs: [ShortcutName: EventHotKeyRef] = [:]
@@ -38,16 +39,17 @@ final class GlobalShortcuts {
         }, 2, &types, Unmanaged.passUnretained(self).toOpaque(), &handler)
     }
 
-    /// Registers both, replacing the previous pair. Returns the ones that could
+    /// Registers these, replacing the previous set. Returns the ones that could
     /// not be registered (another app holds the chord).
-    func register(record: Shortcut, cancel: Shortcut) -> [Shortcut] {
-        let wanted: [ShortcutName: Shortcut] = [.record: record, .cancel: cancel]
+    func register(record: Shortcut, cancel: Shortcut, paste: Shortcut?) -> [Shortcut] {
+        var wanted: [ShortcutName: Shortcut] = [.record: record, .cancel: cancel]
+        wanted[.paste] = paste
         if wanted == current, refs.count == wanted.count { return [] }
         for ref in refs.values { UnregisterEventHotKey(ref) }
         refs = [:]
         current = wanted
         var failed: [Shortcut] = []
-        for name in [ShortcutName.record, .cancel] {
+        for name in [ShortcutName.record, .cancel, .paste] {
             guard let shortcut = wanted[name] else { continue }
             var ref: EventHotKeyRef?
             let status = RegisterEventHotKey(shortcut.keyCode, shortcut.modifiers,

@@ -4,6 +4,7 @@ import Combine
 public enum DemoIssue: String, CaseIterable {
     case microphonePermission, microphoneUnavailable, configuration, workerFailed, resultTooLarge
     case externalKey, externalUnreachable, externalFailed
+    case accessibilityPermission, secureInput
 
     public var settingsFix: Bool {
         [.configuration, .externalKey, .externalUnreachable, .externalFailed].contains(self)
@@ -19,6 +20,8 @@ public enum DemoIssue: String, CaseIterable {
         case .externalKey: return "Check your API key"
         case .externalUnreachable: return "Can’t reach the provider"
         case .externalFailed: return "Couldn’t transcribe audio"
+        case .accessibilityPermission: return "Allow ouvi to paste"
+        case .secureInput: return "A password field is active"
         }
     }
 
@@ -32,6 +35,9 @@ public enum DemoIssue: String, CaseIterable {
         case .externalKey: return "ouvi couldn’t use your provider’s key. Add or replace it in Settings, then record again."
         case .externalUnreachable: return "Check your connection and the provider address, then record again."
         case .externalFailed: return "Check the model and streaming options for your provider, then record again."
+        case .accessibilityPermission:
+            return "To put text into other apps, turn on ouvi in System Settings › Privacy & Security › Accessibility. ouvi presses ⌘V or types, never Return, and reads only which field has focus."
+        case .secureInput: return "ouvi won’t dictate into a password field. Use the record shortcut to review a transcript instead."
         }
     }
 }
@@ -50,6 +56,8 @@ public final class Presentation: ObservableObject {
     @Published public private(set) var stage: DemoStage = .ready
     @Published private(set) var canRetry = false
     @Published public private(set) var transcript: String?
+    /// Why an into-app transcript is in review instead; nil otherwise.
+    @Published public private(set) var pasteNote: String?
     @Published public private(set) var copied = false
     @Published private(set) var showingOriginal = false
     @Published private(set) var saveFailed = false
@@ -136,7 +144,8 @@ public final class Presentation: ObservableObject {
         stage = .cleaning
     }
 
-    func complete(requestID: UUID, text: String, cleaned: String? = nil, note: String? = nil, store: TranscriptStore? = nil) {
+    func complete(requestID: UUID, text: String, cleaned: String? = nil, note: String? = nil, store: TranscriptStore? = nil,
+                  pasteNote: String? = nil) {
         guard self.requestID == requestID, stage == .transcribing || stage == .cleaning else { return }
         self.requestID = nil
         levels = []
@@ -148,9 +157,16 @@ public final class Presentation: ObservableObject {
         }
         self.store = store
         reviewNote = note
+        self.pasteNote = pasteNote
         alternate = cleaned == nil ? nil : text
         transcript = cleaned ?? text
-        stage = .fallback // Review only; never automatic clipboard delivery.
+        stage = .fallback // Review; into-app delivery ends in `delivered` instead.
+    }
+
+    /// The into-app shortcut's transcript is in the app: nothing to review.
+    func delivered(requestID: UUID) {
+        guard self.requestID == requestID, stage == .transcribing || stage == .cleaning else { return }
+        reset()
     }
 
     func showOriginal(_ original: Bool) {
@@ -205,6 +221,7 @@ public final class Presentation: ObservableObject {
         store = nil
         reviewNote = nil
         cleanupHost = ""
+        pasteNote = nil
         copied = false
         nearLimit = false
         levels = []

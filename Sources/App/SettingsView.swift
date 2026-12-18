@@ -42,6 +42,8 @@ struct SettingsView: View {
     @State private var enteringKey = false
     @State private var checkedModel: String?
     @State private var checkStatus = ""
+    /// Whether macOS lists ouvi as allowed in Accessibility; read on appear.
+    @State private var accessibilityAllowed = AutoPaste.trusted
 
     /// Vocabulary is edited as one term per line.
     struct Draft: Equatable {
@@ -62,6 +64,9 @@ struct SettingsView: View {
         var cleanupProvider: String
         var cleanupURL: String
         var cleanupModel: String
+        /// Dictate into apps: off by default, and then ouvi never pastes or types.
+        var pasteEnabled = false
+        var pasteShortcut = Shortcut.defaultPaste
         /// Other… chosen in the model menu, before a name is typed.
         var otherModel = false
 
@@ -86,6 +91,8 @@ struct SettingsView: View {
             cleanupProvider = stored?.cleanupProvider ?? "openai"
             cleanupURL = stored?.cleanupBaseUrl ?? ""
             cleanupModel = stored?.cleanupModel ?? ""
+            pasteEnabled = stored?.pasteShortcut != nil
+            pasteShortcut = stored?.pasteShortcut ?? Shortcut.defaultPaste
         }
 
         var stored: StoredSettings {
@@ -108,6 +115,7 @@ struct SettingsView: View {
             let chat = cleanupModel.trimmingCharacters(in: .whitespaces)
             result.cleanupBaseUrl = address.isEmpty ? nil : address
             result.cleanupModel = chat.isEmpty ? nil : chat
+            result.pasteShortcut = pasteEnabled ? pasteShortcut : nil
             return result
         }
 
@@ -150,16 +158,16 @@ struct SettingsView: View {
             return preset.models.first { $0.id == choice }
         }
 
-        /// All four parse and differ pairwise, as the backend requires.
+        /// All parse and differ pairwise, as the backend requires.
         var shortcutsValid: Bool {
-            let parsed = [recordShortcut, cancelShortcut, copyShortcut, dismissShortcut].compactMap(Shortcut.init)
-            return parsed.count == 4 && Set(parsed).count == 4
+            let all = stored.allShortcuts, parsed = all.compactMap(Shortcut.init)
+            return parsed.count == all.count && Set(parsed).count == all.count
         }
 
         /// Every value parses, but two are the same chord.
         var shortcutsConflict: Bool {
-            let parsed = [recordShortcut, cancelShortcut, copyShortcut, dismissShortcut].compactMap(Shortcut.init)
-            return parsed.count == 4 && Set(parsed).count < 4
+            let all = stored.allShortcuts, parsed = all.compactMap(Shortcut.init)
+            return parsed.count == all.count && Set(parsed).count < all.count
         }
     }
 
@@ -527,6 +535,8 @@ struct SettingsView: View {
                 Text("Hold Record to talk, or tap to start and tap again to stop.").font(.callout).foregroundStyle(.secondary)
             }
             Divider()
+            intoApps
+            Divider()
             field("While reviewing a transcript") {
                 shortcutRow("Copy all", placeholder: Shortcut.defaultCopy, text: $draft.copyShortcut)
                 shortcutRow("Dismiss", placeholder: Shortcut.defaultDismiss, text: $draft.dismissShortcut)
@@ -545,6 +555,43 @@ struct SettingsView: View {
         }
     }
 
+    /// Off by default. On, a second global shortcut dictates straight into
+    /// the focused text field, which needs Accessibility; the record shortcut
+    /// still opens review.
+    @ViewBuilder private var intoApps: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle(isOn: $draft.pasteEnabled) { HStack { Text("Dictate into apps"); Spacer() } }.toggleStyle(.switch)
+            Text("A second shortcut puts the transcript straight into the text field you were typing in. Record keeps opening review.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if draft.pasteEnabled {
+                shortcutRow("Into app", placeholder: Shortcut.defaultPaste, text: $draft.pasteShortcut)
+                Text(draft.useStreaming && draft.provider != "openrouter"
+                     ? "With streaming on, ouvi types your words as they arrive, then finishes them after Stop."
+                     : "ouvi pastes with ⌘V when you stop, then puts your clipboard back.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    Label(accessibilityAllowed ? "Accessibility allowed" : "Needs Accessibility",
+                          systemImage: accessibilityAllowed ? "checkmark.shield" : "exclamationmark.shield")
+                        .font(.system(size: 12, weight: .medium)).foregroundStyle(accessibilityAllowed ? Color.secondary : Color.orange)
+                    Spacer(minLength: 0)
+                    if !accessibilityAllowed {
+                        Button("Allow…") {
+                            AutoPaste.requestTrust()
+                            NSWorkspace.shared.open(AutoPaste.settingsURL)
+                        }.controlSize(.small)
+                    }
+                }
+                Text("ouvi reads only which field has focus, never its text. It never presses Return, and skips password fields.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Link("How to allow it", destination: AutoPaste.guideURL).font(.system(size: 11))
+            }
+        }
+        .onAppear { accessibilityAllowed = AutoPaste.trusted }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            accessibilityAllowed = AutoPaste.trusted
+        }
+    }
+
     private func shortcutRow(_ label: String, placeholder: String, text: Binding<String>) -> some View {
         let parsed = Shortcut(text.wrappedValue)
         return HStack(spacing: 8) {
@@ -557,7 +604,7 @@ struct SettingsView: View {
             Text(parsed?.display ?? "Not valid")
                 .font(.system(size: 12, weight: parsed == nil ? .regular : .medium))
                 .foregroundStyle(parsed == nil ? Color.orange : Color.secondary)
-                .frame(width: 64, alignment: .leading)
+                .lineLimit(1).fixedSize().frame(minWidth: 64, alignment: .leading)
                 .accessibilityLabel(parsed.map { "\(label) shortcut is \($0.display)" } ?? "\(label) shortcut is not valid")
         }
     }

@@ -9,6 +9,8 @@ import Foundation
 public struct Shortcut: Equatable, Hashable, Sendable {
     public static let defaultRecord = "ctrl+option+space"
     public static let defaultCancel = "ctrl+option+escape"
+    /// Dictate into the focused app (`paste_shortcut`), when turned on.
+    public static let defaultPaste = "ctrl+option+shift+space"
     /// Review only (`[shortcuts] copy` and `dismiss`): SwiftUI key equivalents
     /// on the Copy all and Dismiss buttons, not global hot keys.
     public static let defaultCopy = "cmd+shift+c"

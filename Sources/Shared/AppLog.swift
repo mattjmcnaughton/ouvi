@@ -7,7 +7,7 @@ public enum AppEvent: String, CaseIterable, Sendable {
     case appTerminated = "app_terminated"
     /// `count`: shortcuts registered.
     case shortcutsRegistered = "shortcuts_registered"
-    /// `stage`: `record` or `cancel`.
+    /// `stage`: `record`, `cancel` or `paste`.
     case shortcutRegistrationFailed = "shortcut_registration_failed"
     /// `source`: `button` or `shortcut`.
     case recordingStarted = "recording_started"
@@ -34,6 +34,11 @@ public enum AppEvent: String, CaseIterable, Sendable {
     case transcriptSaveFailed = "transcript_save_failed"
     /// `count`: files deleted.
     case transcriptsDeleted = "transcripts_deleted"
+    /// The into-app shortcut's transcript went into the focused app.
+    case pasteDelivered = "paste_delivered"
+    /// `stage`: why it went to review instead (`PasteRefusal`), or why the
+    /// shortcut did not start (`accessibility`, `secure_input`).
+    case pasteSkipped = "paste_skipped"
     case panelShown = "panel_shown"
     case panelHidden = "panel_hidden"
     /// `mode`: `enabled` or `disabled`.

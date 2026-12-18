@@ -37,6 +37,8 @@ public final class DictationController {
     private let makeCapture: (@escaping @Sendable (Data) -> Void,
                               @escaping (MicrophoneCapture.Event) -> Void) -> NativeCapture
     private var request: DictationRequest?
+    /// Where the current request's transcript goes instead of review, kept for a retry.
+    private var delivery: AppDelivery?
     private var capture: NativeCapture?
     private var task: Task<Void, Never>?
     private var outcome: Task<Void, Never>?
@@ -59,11 +61,13 @@ public final class DictationController {
         self.log = log
     }
 
-    public func record(source: RecordingSource = .button) {
+    /// `delivery` sends the transcript into the focused app instead of review.
+    func record(source: RecordingSource = .button, delivery: AppDelivery? = nil) {
         guard !presentation.stage.active, !presentation.canRetry else { return }
         let id = presentation.reserve()
         let request = makeRequest()
         self.request = request
+        self.delivery = delivery
         let sent = ByteCount()
         self.sent = sent
         mark = nil
@@ -72,7 +76,7 @@ public final class DictationController {
                 let admission = try await request.reserve()
                 guard presentation.requestID == id, !Task.isCancelled else { request.cancel(); return }
                 // The upload is open before any permission prompt; its outcome can arrive early.
-                outcome = Task { await finished(request, id: id) }
+                outcome = Task { await finished(request, id: id, delivery: delivery) }
                 let allowed = await permission()
                 guard presentation.requestID == id, !Task.isCancelled else { request.cancel(); return }
                 guard allowed else { throw CaptureFailure.permission }
@@ -99,7 +103,7 @@ public final class DictationController {
     func retry() {
         guard let request, let id = presentation.retry() else { return }
         mark = .now
-        outcome = Task { await finished(request, id: id) }
+        outcome = Task { [delivery] in await finished(request, id: id, delivery: delivery) }
     }
 
     private func stop(capped: Bool) {
@@ -134,7 +138,7 @@ public final class DictationController {
         capture?.stop(); capture = nil
     }
 
-    private func finished(_ request: DictationRequest, id: UUID) async {
+    private func finished(_ request: DictationRequest, id: UUID, delivery: AppDelivery?) async {
         do {
             let text = try await request.result()
             request.cancel() // The upload has ended; release it.
@@ -147,7 +151,9 @@ public final class DictationController {
             let settings = request.settings
             var cleaned: String?
             var note: String?
-            if let settings, settings.postprocess, !text.isEmpty {
+            var pasteRefusal: PasteRefusal?
+            // Text already typed into the app is delivered as transcribed; cleanup would rewrite it.
+            if let settings, settings.postprocess, !text.isEmpty, delivery?.typedAny != true {
                 presentation.cleaning(host: settings.cleanup.host)
                 let started = ContinuousClock.now
                 var failure: String?
@@ -166,8 +172,19 @@ public final class DictationController {
                 if let failure { log.record(.cleanupFailed, AppLogFields(code: failure)) }
                 else { log.record(.cleanupCompleted, AppLogFields(durationMs: Self.milliseconds(since: started))) }
             }
+            if let delivery, !text.isEmpty {
+                // Synchronous through ⌘V: nothing can cancel between the check and the paste.
+                pasteRefusal = delivery.finish(cleaned ?? text)
+                guard let pasteRefusal else {
+                    log.record(.pasteDelivered)
+                    presentation.delivered(requestID: id)
+                    return
+                }
+                log.record(.pasteSkipped, AppLogFields(stage: pasteRefusal.rawValue))
+            }
             let store = settings.flatMap { $0.saveTranscripts ? TranscriptStore($0.transcriptsDir, log: log) : nil }
-            presentation.complete(requestID: id, text: text, cleaned: cleaned, note: note, store: store)
+            presentation.complete(requestID: id, text: text, cleaned: cleaned, note: note, store: store,
+                                  pasteNote: pasteRefusal?.note)
         } catch { fail(error, id: id) }
     }
 

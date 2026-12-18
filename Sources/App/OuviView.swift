@@ -5,7 +5,11 @@ import SwiftUI
 public struct PanelShortcuts: Equatable {
     public let record: String
     public let cancel: String
-    public init(record: String, cancel: String) { self.record = record; self.cancel = cancel }
+    /// Where the into-app shortcut's text goes, as a sentence; nil for review.
+    public let destination: String?
+    public init(record: String, cancel: String, destination: String? = nil) {
+        self.record = record; self.cancel = cancel; self.destination = destination
+    }
 }
 
 /// A provider's name for display; the backend owns the list.
@@ -223,7 +227,8 @@ public struct OuviView: View {
             action("Stop", icon: "stop.fill", primary: true, action: stop).keyboardShortcut(.defaultAction)
         }
         if let panelShortcuts {
-            caption("Release or press \(panelShortcuts.record) to stop. \(panelShortcuts.cancel) cancels.")
+            caption("Release or press \(panelShortcuts.record) to stop. \(panelShortcuts.cancel) cancels."
+                    + (panelShortcuts.destination.map { "\n" + $0 } ?? ""))
         } else if preferences.settings?.useStreaming == true {
             caption("Cancel can’t take back audio already sent.")
         } else {
@@ -262,6 +267,10 @@ public struct OuviView: View {
             } else {
                 Label("Editable", systemImage: "pencil").font(.callout).foregroundStyle(.secondary)
             }
+        }
+        if let note = presentation.pasteNote {
+            Label(note, systemImage: "arrow.uturn.backward.circle").font(.callout).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
         }
         ReviewEditor(presentation: presentation, write: copy)
             .id(presentation.editorID).frame(height: 184)
@@ -308,10 +317,15 @@ public struct OuviView: View {
             if presentation.canRetry {
                 action("Dismiss", action: cancel).keyboardShortcut(.cancelAction)
                 action("Try again", icon: "arrow.clockwise", primary: true, action: retry)
-            } else if issue.settingsFix || issue == .microphonePermission {
+            } else if issue.settingsFix || issue == .microphonePermission || issue == .accessibilityPermission {
                 action("Back", action: presentation.reset).frame(width: 98)
                 if issue.settingsFix { settingsButton }
-                else {
+                else if issue == .accessibilityPermission {
+                    action("Open Accessibility", icon: "accessibility", primary: true) {
+                        AutoPaste.requestTrust()
+                        openURL(AutoPaste.settingsURL)
+                    }
+                } else {
                     action("Microphone Settings", icon: "mic", primary: true) {
                         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") { openURL(url) }
                     }
