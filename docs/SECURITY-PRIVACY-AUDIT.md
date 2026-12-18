@@ -38,7 +38,7 @@ Only the helper makes provider requests, using the destinations you configure.
 
 | When | What is sent | Where |
 | --- | --- | --- |
-| You press **Stop** (the default) | The recording as a 16 kHz mono WAV, the model name, the language (`en`), and your API key | `<provider>/audio/transcriptions` |
+| You press **Stop** (the default) | The recording (encoded in memory as 16 kHz mono 32 kbps AAC-LC M4A for OpenAI and OpenRouter, including endpoint overrides, or 16 kHz mono WAV for Custom), the model name, the language (`en`), and your API key | `<provider>/audio/transcriptions` |
 | You speak, with **Stream audio** on | The same audio in small pieces as you talk, then a final "done" message | The provider's live-transcription address |
 | **Send vocabulary to provider** is on | Your vocabulary list, as a hint next to the audio | Same request |
 | You click **Check streaming with OpenRouter**, or stream with an OpenRouter model ouvi doesn't list | Your OpenRouter key, to ask which models can stream | Speech's realtime address plus `/models` |

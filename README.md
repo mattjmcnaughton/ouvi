@@ -46,7 +46,7 @@ You only do this once per install. macOS then asks for microphone access the fir
 | OpenRouter | Whisper large-v3 turbo (default), GPT Transcribe, MAI-Transcribe 2.5, Voxtral Mini Transcribe 3, Scribe v2 Realtime | Scribe v2 Realtime only |
 | Custom | Whatever your server offers | If it speaks OpenAI's realtime API |
 
-**Streaming is off by default.** Normally ouvi records into memory and uploads once, when you stop. Turn on **Stream audio** to see a live preview while you talk; audio then leaves your Mac as you speak, and Cancel can't take back what was already sent.
+**Streaming is off by default.** Normally ouvi records into memory and uploads once, when you stop: OpenAI and OpenRouter batch uploads (including endpoint overrides) are compressed in memory to 32 kbps AAC-LC M4A, while Custom sends uncompressed 16 kHz mono WAV for local and WAV-only servers. Turn on **Stream audio** to see a live preview while you talk; audio then leaves your Mac as you speak, and Cancel can't take back what was already sent.
 
 ## Use
 

@@ -47,8 +47,12 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   `--synthetic-demo` enables synthetic demo controls; normal launch never falls
   back to fake results.
 - `Sources/Shared/` compiles into both binaries (`Contract.swift`,
-  `Preferences.swift`, `MicrophoneCapture.swift`, `Shortcut.swift`,
-  `AppLog.swift`, `TranscriptStore.swift`). Content-free JSONL logs live at
+  `BatchAudio.swift`, `Preferences.swift`, `MicrophoneCapture.swift`,
+  `Shortcut.swift`, `AppLog.swift`, `TranscriptStore.swift`).
+  `BatchAudio.swift` encodes canonical 16 kHz mono Float32 PCM purely in memory
+  via `AudioToolbox`: 32 kbps AAC-LC M4A for `openai` and `openrouter` batch
+  uploads (including endpoint overrides) and 16-bit WAV for `custom`.
+  Content-free JSONL logs live at
   `~/.local/state/ouvi/logs/app.log` (honoring `XDG_STATE_HOME`), `0600` with
   fixed event names and token-sanitized fields, rotating past 1 MiB to
   `app.log.1`.
@@ -128,7 +132,8 @@ it with `xcrun xctest`; extra arguments pass to `xctest`, such as
 app's module, so they import nothing from ouvi and reach internal types
 directly. They cover the review editor, shortcut parsing, dictation
 cancellation and late-result races (through controlled `DictationRequest` and
-`NativeCapture` substitutes), capture conversion, presentation state,
+`NativeCapture` substitutes), capture conversion, in-memory WAV/M4A batch
+encoding and format selection, presentation state,
 preferences against a scripted helper, logs, the cleanup stage (cancellation,
 denial, and its log events), and the transcript store (what Copy saves, private
 modes, deleting only its own files, and editing in place). They need Xcode, not only the
@@ -139,7 +144,8 @@ use a throwaway Keychain so tests never touch a real login Keychain. It verifies
 the bundle signature and system-only linkage (`otool -L`), compiles
 `Tests/RequestProbe.swift`, and exercises settings validation, Keychain
 save/read/remove and base-URL binding, loopback HTTP upload
-(`Tests/fake_provider.py` and `Tests/fixtures/speech.wav`), loopback WebSocket
+(`Tests/fake_provider.py` and `Tests/fixtures/speech.wav`, checking WAV for
+Custom and M4A for OpenAI/OpenRouter), loopback WebSocket
 streaming, cancellation and mid-recording settings-change guards, error codes
 without leaking provider bodies, endpoint overrides with a key per address,
 `postprocess` against the fake provider's chat route, `transcripts list`,
