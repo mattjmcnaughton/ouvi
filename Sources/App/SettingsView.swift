@@ -72,6 +72,9 @@ struct SettingsView: View {
         var indicatorForRecord = false
         /// Other… chosen in the model menu, before a name is typed.
         var otherModel = false
+        /// Endpoints and models typed for providers left this session, so
+        /// switching back restores them instead of asking to retype them.
+        var typed: [String: String] = [:]
 
         /// The model menu's tag for a model name typed by hand.
         static let other = "\u{1}other"
@@ -140,10 +143,21 @@ struct SettingsView: View {
         /// one provider means nothing, or something else, at another.
         mutating func choose(provider: String) {
             guard provider != self.provider else { return }
+            typed["url " + self.provider] = baseURL
+            typed["model " + self.provider] = externalModel
             self.provider = provider
-            baseURL = ""
-            externalModel = ""
+            baseURL = typed["url " + provider] ?? ""
+            externalModel = typed["model " + provider] ?? ""
             otherModel = false
+        }
+
+        mutating func choose(cleanupProvider provider: String) {
+            guard provider != cleanupProvider else { return }
+            typed["cleanup url " + cleanupProvider] = cleanupURL
+            typed["cleanup model " + cleanupProvider] = cleanupModel
+            cleanupProvider = provider
+            cleanupURL = typed["cleanup url " + provider] ?? ""
+            cleanupModel = typed["cleanup model " + provider] ?? ""
         }
 
         /// The model menu's selection: a suggested model's ID, or `other` for
@@ -413,12 +427,8 @@ struct SettingsView: View {
             HStack {
                 Text("Provider")
                 Spacer()
-                Picker("Cleanup provider", selection: Binding(get: { draft.cleanupProvider }, set: { provider in
-                    guard provider != draft.cleanupProvider else { return }
-                    draft.cleanupProvider = provider
-                    draft.cleanupURL = ""
-                    draft.cleanupModel = ""
-                })) {
+                Picker("Cleanup provider", selection: Binding(get: { draft.cleanupProvider },
+                                                              set: { draft.choose(cleanupProvider: $0) })) {
                     ForEach(Self.providers, id: \.0) { Text($0.1).tag($0.0) }
                 }.labelsHidden()
             }

@@ -156,5 +156,20 @@ final class TranscriptTests: XCTestCase {
         XCTAssertNotEqual(try saved.fingerprint(), try draft.stored.fingerprint())
         draft.choose(provider: "openrouter")
         XCTAssertNil(draft.stored.baseUrl)
+        // Switching back restores what was typed for that provider.
+        draft.choose(provider: "custom")
+        draft.baseURL = "http://localhost:8000/v1"
+        draft.externalModel = "whisper-1"
+        draft.choose(provider: "openai")
+        XCTAssertEqual(draft.stored.speech.host, "us.api.openai.com")
+        XCTAssertNil(draft.stored.externalModel)
+        draft.choose(provider: "custom")
+        XCTAssertEqual(draft.stored.speech, Destination(provider: "custom", override: "http://localhost:8000/v1"))
+        XCTAssertEqual(draft.stored.externalModel, "whisper-1")
+        draft.choose(cleanupProvider: "custom")
+        XCTAssertNil(draft.stored.cleanupBaseUrl)
+        draft.choose(cleanupProvider: "openrouter")
+        XCTAssertEqual(draft.stored.cleanup, Destination(provider: "openrouter", override: "https://other.example/v1/changed"))
+        XCTAssertEqual(draft.stored.cleanupModel, "fixture/model")
     }
 }
