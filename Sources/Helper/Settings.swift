@@ -20,9 +20,9 @@ struct Settings {
 
     // Keep independent XDG profiles (including disposable tests) from using
     // one another's credentials, especially on a keyless custom endpoint.
-    func credential(_ provider: String) -> Credential {
+    func credential(_ destination: Destination) -> Credential {
         let profile = Data(SHA256.hash(data: Data(directory.path.utf8))).base64EncodedString()
-        return Credential(account: "\(provider):\(profile)")
+        return Credential(account: "\(destination.provider):\(profile)", destination: destination)
     }
 
     private func checkDirectory() throws {
@@ -60,8 +60,14 @@ struct Settings {
               value.external, value.modelId == nil, ["standard", "vim"].contains(value.editorMode),
               Set([value.recordShortcut, value.cancelShortcut, value.copyShortcut, value.dismissShortcut]
                 .compactMap(Shortcut.init)).count == 4 else { throw Failure("config_invalid: settings") }
-        guard value.model.range(of: #"\A[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}\z"#, options: .regularExpression) != nil
-        else { throw Failure("config_invalid: model") }
+        for model in [value.model, value.cleanupModelID] {
+            guard model.range(of: #"\A[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}\z"#, options: .regularExpression) != nil
+            else { throw Failure("config_invalid: model") }
+        }
+        let path = value.transcriptsDir
+        guard path.isEmpty || (path.hasPrefix("/") && path != "/" && path.utf8.count < PATH_MAX &&
+            path.rangeOfCharacter(from: .controlCharacters) == nil &&
+            !path.split(separator: "/").contains("..")) else { throw Failure("config_invalid: transcripts folder") }
         guard value.vocabulary.count <= 200, value.vocabulary.joined().utf8.count <= 16384,
               value.vocabulary.allSatisfy({ !$0.isEmpty && $0.unicodeScalars.count <= 100 &&
                   $0.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil }) else {
@@ -70,12 +76,13 @@ struct Settings {
         guard value.useStreaming ? value.presetStreaming != false : !value.streamOnly else {
             throw Failure("config_invalid: streaming")
         }
-        _ = try value.endpoint()
+        _ = try value.speech.url()
+        _ = try value.cleanup.url()
         return value
     }
 
     func uninstall() throws {
-        for provider in Credential.providers { try credential(provider).remove() }
+        for provider in Credential.providers { try credential(Destination(provider: provider)).removeAll() }
         for folder in [directory, state] where FileManager.default.fileExists(atPath: folder.path) {
             var info = stat()
             guard lstat(folder.path, &info) == 0, info.st_uid == getuid(),
@@ -85,18 +92,11 @@ struct Settings {
     }
 }
 
-extension StoredSettings {
-    func endpoint() throws -> URL {
-        try providerBase().appendingPathComponent("audio/transcriptions")
-    }
-
-    func providerBase() throws -> URL {
+extension Destination {
+    func url() throws -> URL {
         let invalid = Failure("config_invalid: provider or base URL")
-        let base: String
-        if let preset = Self.presets[provider], baseUrl == nil { base = preset.baseUrl }
-        else if provider == "custom", let baseUrl { base = baseUrl }
-        else { throw invalid }
-        guard base.utf8.count <= 2048, let parts = URLComponents(string: base),
+        let base = address
+        guard Credential.providers.contains(provider), base.utf8.count <= 2048, let parts = URLComponents(string: base),
               let host = parts.host, !host.isEmpty, parts.user == nil, parts.password == nil,
               parts.query == nil, parts.fragment == nil, let url = parts.url, url.absoluteString == base,
               parts.scheme == "https" || (parts.scheme == "http" && ["localhost", "127.0.0.1", "[::1]"].contains(host))
@@ -108,22 +108,50 @@ extension StoredSettings {
 struct Credential {
     static let providers = ["openai", "openrouter", "custom"]
     let account: String
-    private var query: [String: Any] {
+    let destination: Destination
+    // Keep the original account for stock endpoints and pre-upgrade Custom keys.
+    // Group all overrides by profile so uninstall can remove even retired addresses.
+    private var overrides: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "com.mattjmcnaughton.ouvi.api-key.\(account)"]
+    }
+
+    private var legacy: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: "com.mattjmcnaughton.ouvi.api-key",
          kSecAttrAccount as String: account]
     }
 
-    var saved: Bool { SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess }
+    private var query: [String: Any] {
+        guard let base = destination.override else { return legacy }
+        var query = overrides
+        query[kSecAttrAccount as String] = Data(SHA256.hash(data: Data(base.utf8))).base64EncodedString()
+        return query
+    }
 
-    func read(baseURL: String?) throws -> String? {
+    var saved: Bool {
+        if destination.provider == "custom" { return (try? read()) != nil }
+        return SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess
+    }
+
+    func read() throws -> String? {
+        if let key = try read(query) { return key }
+        if destination.provider == "custom" {
+            if let key = try read(legacy) { return key }
+            // Don't silently turn an authenticated Custom setup into a keyless upload.
+            if SecItemCopyMatching(overrides as CFDictionary, nil) == errSecItemNotFound { return nil }
+        }
+        throw Failure("credential_unavailable")
+    }
+
+    private func read(_ query: [String: Any]) throws -> String? {
         var request = query
         request[kSecReturnData as String] = true
         var result: CFTypeRef?
         let status = SecItemCopyMatching(request as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess, let bytes = result as? Data,
-              let secret = try? JSONDecoder().decode(Secret.self, from: bytes), secret.baseURL == baseURL
+              let secret = try? JSONDecoder().decode(Secret.self, from: bytes), secret.baseURL == destination.override
         else { throw Failure("credential_unavailable") }
         return secret.key
     }
@@ -134,17 +162,30 @@ struct Credential {
         let baseURL: String?
     }
 
-    func save(_ input: Data, baseURL: String?) throws {
+    func save(_ input: Data) throws {
         let key = String(decoding: input, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         guard (1...4096).contains(key.utf8.count), key.utf8.allSatisfy({ (33...126).contains($0) })
         else { throw Failure("api_key_invalid") }
-        let value = [kSecValueData as String: try JSONEncoder().encode(Secret(key: key, baseURL: baseURL))]
+        let value = [kSecValueData as String: try JSONEncoder().encode(Secret(key: key, baseURL: destination.override))]
         var status = SecItemAdd(query.merging(value) { _, new in new } as CFDictionary, nil)
         if status == errSecDuplicateItem { status = SecItemUpdate(query as CFDictionary, value as CFDictionary) }
         guard status == errSecSuccess else { throw Failure("credential_write_failed") }
     }
 
     func remove() throws {
+        if destination.provider == "custom", (try? read(legacy)) != nil { try remove(legacy) }
+        try remove(query)
+    }
+
+    func removeAll() throws {
+        try remove(legacy)
+        // The macOS file-based Keychain otherwise deletes only the first match.
+        var all = overrides
+        all[kSecMatchLimit as String] = kSecMatchLimitAll
+        try remove(all)
+    }
+
+    private func remove(_ query: [String: Any]) throws {
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure("credential_write_failed") }
     }

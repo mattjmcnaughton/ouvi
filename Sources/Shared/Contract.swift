@@ -20,6 +20,18 @@ extension StoredSettings {
 
     var model: String { externalModel ?? Self.presets[provider]?.model ?? "" }
 
+    static func cleanupDefault(_ provider: String) -> String {
+        switch provider {
+        case "openai": return "gpt-4.1-mini"
+        case "openrouter": return "openai/gpt-4.1-mini"
+        default: return ""
+        }
+    }
+
+    var cleanupModelID: String { cleanupModel ?? Self.cleanupDefault(cleanupProvider) }
+    var speech: Destination { Destination(provider: provider, override: baseUrl) }
+    var cleanup: Destination { Destination(provider: cleanupProvider, override: cleanupBaseUrl) }
+
     var streamOnly: Bool {
         (provider == "openai" && model == "gpt-live-transcribe") ||
         (provider == "openrouter" && ["elevenlabs/scribe-v2-realtime", "elevenlabs/scribe-v3-live"].contains(model))
@@ -34,6 +46,19 @@ extension StoredSettings {
         encoder.outputFormatting = .sortedKeys
         return Data(SHA256.hash(data: try encoder.encode(self)))
     }
+}
+
+struct Destination: Equatable {
+    let provider: String
+    let override: String?
+
+    init(provider: String, override: String? = nil) {
+        self.provider = provider
+        self.override = override == "" || override == StoredSettings.presets[provider]?.baseUrl ? nil : override
+    }
+
+    var address: String { override ?? StoredSettings.presets[provider]?.baseUrl ?? "" }
+    var host: String { URL(string: address)?.host ?? "your endpoint" }
 }
 
 let maxPCM = 300 * 16_000 * MemoryLayout<Float>.size

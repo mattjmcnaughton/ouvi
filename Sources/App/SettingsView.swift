@@ -22,8 +22,11 @@ public struct LoginItem {
 
 @MainActor
 struct SettingsView: View {
-    private enum Section: String, CaseIterable { case provider = "Provider", writing = "Writing", shortcuts = "Shortcuts", general = "General" }
+    private enum Section: String, CaseIterable { case provider = "Speech", cleanup = "Cleanup", writing = "Writing", shortcuts = "Shortcuts", general = "General" }
     @State private var section = Section.provider
+    @State private var browsing = false
+    let chooseFolder: () -> String?
+    let copy: (String) -> Bool
     let heightLimit: CGFloat?
     @ObservedObject var preferences: Preferences
     /// Nil hides Open at login.
@@ -52,6 +55,12 @@ struct SettingsView: View {
         var externalModel: String
         var sendVocabulary: Bool
         var useStreaming = false
+        var saveTranscripts: Bool
+        var transcriptsDir: String
+        var postprocess: Bool
+        var cleanupProvider: String
+        var cleanupURL: String
+        var cleanupModel: String
         /// Other… chosen in the model menu, before a name is typed.
         var otherModel = false
 
@@ -70,6 +79,12 @@ struct SettingsView: View {
             baseURL = stored?.baseUrl ?? ""
             externalModel = stored?.externalModel ?? ""
             sendVocabulary = stored?.sendVocabulary ?? false
+            saveTranscripts = stored?.saveTranscripts ?? false
+            transcriptsDir = stored?.transcriptsDir ?? ""
+            postprocess = stored?.postprocess ?? false
+            cleanupProvider = stored?.cleanupProvider ?? "openai"
+            cleanupURL = stored?.cleanupBaseUrl ?? ""
+            cleanupModel = stored?.cleanupModel ?? ""
         }
 
         var stored: StoredSettings {
@@ -81,10 +96,17 @@ struct SettingsView: View {
                                   recordShortcut: recordShortcut, cancelShortcut: cancelShortcut,
                                   copyShortcut: copyShortcut, dismissShortcut: dismissShortcut,
                                   provider: provider,
-                                  // A preset's address is fixed; the backend refuses one.
-                                  baseUrl: provider == "custom" && !url.isEmpty ? url : nil,
+                                  baseUrl: url.isEmpty ? nil : url,
                                   externalModel: model.isEmpty ? nil : model, sendVocabulary: sendVocabulary)
             result.useStreaming = useStreaming
+            result.saveTranscripts = saveTranscripts
+            result.transcriptsDir = transcriptsDir
+            result.postprocess = postprocess
+            result.cleanupProvider = cleanupProvider
+            let address = cleanupURL.trimmingCharacters(in: .whitespaces)
+            let chat = cleanupModel.trimmingCharacters(in: .whitespaces)
+            result.cleanupBaseUrl = address.isEmpty ? nil : address
+            result.cleanupModel = chat.isEmpty ? nil : chat
             return result
         }
 
@@ -101,6 +123,7 @@ struct SettingsView: View {
         mutating func choose(provider: String) {
             guard provider != self.provider else { return }
             self.provider = provider
+            baseURL = ""
             externalModel = ""
             otherModel = false
         }
@@ -139,7 +162,10 @@ struct SettingsView: View {
         }
     }
 
-    init(preferences: Preferences, loginItem: LoginItem?, revealLogs: ((String) -> Void)?, heightLimit: CGFloat?) {
+    init(preferences: Preferences, loginItem: LoginItem?, revealLogs: ((String) -> Void)?, heightLimit: CGFloat?,
+         chooseFolder: @escaping () -> String?, copy: @escaping (String) -> Bool) {
+        self.chooseFolder = chooseFolder
+        self.copy = copy
         self.heightLimit = heightLimit
         self.preferences = preferences
         self.loginItem = loginItem
@@ -151,6 +177,14 @@ struct SettingsView: View {
     private var replacing: Bool { preferences.settingsExist && preferences.settings == nil }
 
     var body: some View {
+        if browsing {
+            TranscriptsView(store: TranscriptStore(draft.transcriptsDir), copy: copy) { browsing = false }
+        } else {
+            settings
+        }
+    }
+
+    private var settings: some View {
         VStack(spacing: 14) {
             HStack {
                 Brand()
@@ -159,15 +193,18 @@ struct SettingsView: View {
             }
             Picker("Settings", selection: $section) {
                 ForEach(Section.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.segmented).labelsHidden()
+            }.pickerStyle(.segmented).labelsHidden().controlSize(.small)
             ScrollView {
                 VStack(alignment: .leading, spacing: 13) {
                     switch section {
                     case .provider: providerSettings
+                    case .cleanup: cleanupSettings
                     case .writing: writing
                     case .shortcuts: shortcuts
                     case .general:
                         if let loginItem { login(loginItem) }
+                        Divider()
+                        transcriptSettings
                         if let path = preferences.settingsPath {
                             Divider()
                             field("Settings file") {
@@ -203,6 +240,26 @@ struct SettingsView: View {
         .onAppear { if let loginItem { loginStatus = loginItem.status() } }
         .onChange(of: preferences.settingsRevision) { draft = Draft(preferences.settings) }
         .onChange(of: section) { enteringKey = false; newKey = "" }
+        .onChange(of: [draft.baseURL, draft.cleanupURL, draft.cleanupProvider]) { enteringKey = false; newKey = "" }
+    }
+
+    @ViewBuilder private var transcriptSettings: some View {
+        Toggle(isOn: $draft.saveTranscripts) { HStack { Text("Save transcripts to disk"); Spacer() } }.toggleStyle(.switch)
+        let folder = TranscriptStore(draft.transcriptsDir).folder.path
+        HStack {
+            Text("Folder").font(.callout.weight(.semibold))
+            Text((folder as NSString).abbreviatingWithTildeInPath).font(.system(size: 11, design: .monospaced))
+                .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).help(folder)
+            Spacer(minLength: 0)
+            Button("Change…") { if let path = chooseFolder() { draft.transcriptsDir = path } }.controlSize(.small)
+        }
+        Text("Off by default. Copy and Cut in review save the text you copy as a dated plain text file. Audio is never saved.")
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        HStack {
+            Button("Browse transcripts…") { browsing = true }
+            Spacer()
+            if !draft.transcriptsDir.isEmpty { Button("Use default") { draft.transcriptsDir = "" } }
+        }.controlSize(.small)
     }
 
     @ViewBuilder private var writing: some View {
@@ -240,19 +297,10 @@ struct SettingsView: View {
             }.labelsHidden()
         }
         .onChange(of: draft.provider) { enteringKey = false; newKey = "" }
-        if draft.provider == "custom" {
-            TextField("https://…/v1", text: $draft.baseURL)
-                .textFieldStyle(.roundedBorder).font(.system(size: 12, design: .monospaced))
-                .autocorrectionDisabled().accessibilityLabel("Base URL")
-        }
+        endpoint($draft.baseURL, provider: draft.provider)
         externalModel(draft.provider == "custom" ? nil : preset)
         Divider()
-        if draft.provider == "custom" && (preferences.settings?.baseUrl == nil || draft.baseURL != preferences.settings?.baseUrl) {
-            Text("Save the address before adding a key. A key for another address must be removed or replaced.")
-                .font(.callout).fixedSize(horizontal: false, vertical: true)
-        } else {
-            apiKey
-        }
+        keySettings(cleanup: false)
         Divider()
         streaming
             .onChange(of: [draft.provider, draft.externalModel, draft.baseURL]) {
@@ -261,9 +309,75 @@ struct SettingsView: View {
                 checkedModel = nil
                 checkStatus = ""
             }
-        let destination = preset?.baseUrl ?? (draft.baseURL.isEmpty ? "your custom endpoint" : draft.baseURL)
+        let destination = draft.stored.speech.host
         Label(draft.useStreaming ? "Audio streams to \(destination) as you speak." : "Audio goes to \(destination) when you stop.", systemImage: "cloud")
             .font(.callout).foregroundStyle(.secondary).lineLimit(3).truncationMode(.middle).help(destination)
+    }
+
+    private func endpoint(_ url: Binding<String>, provider: String) -> some View {
+        HStack {
+            Text("Endpoint").frame(width: 62, alignment: .leading)
+            TextField(StoredSettings.presets[provider]?.baseUrl ?? "https://…/v1", text: url)
+                .textFieldStyle(.roundedBorder).font(.system(size: 12, design: .monospaced))
+                .autocorrectionDisabled().accessibilityLabel("Endpoint")
+        }
+    }
+
+    @ViewBuilder private var cleanupSettings: some View {
+        Toggle(isOn: $draft.postprocess) { HStack { Text("Transcript post-processing"); Spacer() } }.toggleStyle(.switch)
+            .onChange(of: draft.postprocess) {
+                enteringKey = false
+                newKey = ""
+                // A partial Custom draft must never prevent turning Cleanup off.
+                if !draft.postprocess {
+                    let saved = Draft(preferences.settings)
+                    draft.cleanupProvider = saved.cleanupProvider
+                    draft.cleanupURL = saved.cleanupURL
+                    draft.cleanupModel = saved.cleanupModel
+                }
+            }
+        Text("Off by default. A language model removes filler words, fixes punctuation and writes numbers as digits.")
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Divider()
+        Group {
+            HStack {
+                Text("Provider")
+                Spacer()
+                Picker("Cleanup provider", selection: Binding(get: { draft.cleanupProvider }, set: { provider in
+                    guard provider != draft.cleanupProvider else { return }
+                    draft.cleanupProvider = provider
+                    draft.cleanupURL = ""
+                    draft.cleanupModel = ""
+                })) {
+                    ForEach(Self.providers, id: \.0) { Text($0.1).tag($0.0) }
+                }.labelsHidden()
+            }
+            endpoint($draft.cleanupURL, provider: draft.cleanupProvider)
+            HStack {
+                Text("Model").frame(width: 62, alignment: .leading)
+                TextField(draft.cleanupProvider == "custom" ? "Model ID" : StoredSettings.cleanupDefault(draft.cleanupProvider), text: $draft.cleanupModel)
+                    .textFieldStyle(.roundedBorder).autocorrectionDisabled().accessibilityLabel("Cleanup model")
+            }
+            Divider()
+            keySettings(cleanup: true)
+            Text("Speech and Cleanup share a Keychain key only for the same provider and endpoint.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }.disabled(!draft.postprocess)
+        if draft.postprocess {
+            Label("Transcript text goes to \(draft.stored.cleanup.host) after each recording.", systemImage: "cloud")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private func keySettings(cleanup: Bool) -> some View {
+        let target = cleanup ? draft.stored.cleanup : draft.stored.speech
+        let saved = cleanup ? preferences.settings?.cleanup : preferences.settings?.speech
+        if saved == target {
+            apiKey(provider: target.provider, cleanup: cleanup)
+        } else {
+            Text("Save these settings before adding a key for this endpoint.")
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     @ViewBuilder private func vocabularyControl(_ preset: ProviderPreset?) -> some View {
@@ -299,12 +413,12 @@ struct SettingsView: View {
                     checkStatus = "Checking…"
                     Task {
                         let supported = await preferences.supportsStreaming(settings.model)
-                        guard draft.provider == "openrouter", draft.stored.model == settings.model else { return }
+                        guard draft.stored.speech == settings.speech, draft.stored.model == settings.model else { return }
                         checkedModel = supported == true ? settings.model : nil
                         checkStatus = supported.map { $0 ? "Streaming supported." : "No compatible stream found." }
                             ?? "Check failed. Verify your saved key and realtime access."
                     }
-                }.controlSize(.small).disabled(checkStatus == "Checking…")
+                }.controlSize(.small).disabled(checkStatus == "Checking…" || settings.speech != preferences.settings?.speech)
                 if !checkStatus.isEmpty { Text(checkStatus) }
             }
         }.font(.callout).fixedSize(horizontal: false, vertical: true)
@@ -366,9 +480,8 @@ struct SettingsView: View {
 
     /// Only whether a key is saved; Replace and Remove apply at once, through
     /// the helper, into the macOS Keychain.
-    @ViewBuilder private var apiKey: some View {
-        let provider = draft.provider
-        let saved = preferences.apiKeys[provider] == true
+    @ViewBuilder private func apiKey(provider: String, cleanup: Bool) -> some View {
+        let saved = cleanup ? preferences.cleanupKey : preferences.apiKeys[provider] == true
         HStack(spacing: 8) {
             Text("API key").fixedSize()
             Label(saved ? "Saved" : (provider == "custom" ? "Optional" : "Required"), systemImage: saved ? "key.fill" : "key")
@@ -379,7 +492,7 @@ struct SettingsView: View {
             if !enteringKey {
                 Button(saved ? "Replace…" : "Add…") { enteringKey = true }.controlSize(.small).fixedSize()
                 if saved {
-                    Button("Remove") { preferences.removeKey(provider: provider) }.controlSize(.small).fixedSize()
+                    Button("Remove") { preferences.removeKey(provider: provider, cleanup: cleanup) }.controlSize(.small).fixedSize()
                 }
             }
         }
@@ -389,7 +502,7 @@ struct SettingsView: View {
                 SecureField("Paste the \(providerName(provider)) API key", text: $newKey)
                     .textFieldStyle(.roundedBorder).accessibilityLabel("New API key")
                 Button("Save key") {
-                    preferences.setKey(newKey, provider: provider)
+                    preferences.setKey(newKey, provider: provider, cleanup: cleanup)
                     newKey = ""
                     enteringKey = false
                 }
@@ -494,7 +607,7 @@ struct SettingsView: View {
         } else if section != .shortcuts && !draft.shortcutsValid {
             Text("Check the Shortcuts tab for invalid or repeated keys.").font(.callout)
         } else if section != .provider && !draft.transcriptionReady {
-            Text("Finish setup in the Provider tab before saving.").font(.callout)
+            Text("Finish setup in the Speech tab before saving.").font(.callout)
         } else if preferences.saved && draft.stored == preferences.settings {
             Label("Saved. The next recording uses these settings.", systemImage: "checkmark")
                 .font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)

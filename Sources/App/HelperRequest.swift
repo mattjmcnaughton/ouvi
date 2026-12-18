@@ -3,7 +3,7 @@ import os
 
 @MainActor
 final class HelperRequest: DictationRequest {
-    private let settings: StoredSettings?
+    let settings: StoredSettings?
     private let helper: URL
     private let preview: @MainActor @Sendable (String) -> Void
     private nonisolated let live: (stream: AsyncStream<Data>, continuation: AsyncStream<Data>.Continuation)?
@@ -75,8 +75,18 @@ final class HelperRequest: DictationRequest {
         guard (1...maxPCM).contains(audio.count) else { throw BackendFailure(code: "invalid_audio") }
         withUnsafeBytes(of: UInt32(audio.count).littleEndian) { input.append(contentsOf: $0) }
         input.append(audio)
+        return try await run(["upload"], input: input)
+    }
+
+    func clean(_ text: String) async throws -> String {
+        guard let settings, settings.postprocess else { throw BackendFailure.configuration }
+        return try await run(["postprocess", "--checked"], input: settings.fingerprint() + Data(text.utf8))
+    }
+
+    private func run(_ arguments: [String], input: Data) async throws -> String {
         let output = OSAllocatedUnfairLock(initialState: "")
-        let exit = await Preferences.helper(helper)(["upload"], input) { line in output.withLock { $0 = line } }
+        let exit = await Preferences.helper(helper)(arguments, input) { line in output.withLock { $0 = line } }
+        try Task.checkCancellation()
         guard exit.status == 0 else { throw BackendFailure(code: exit.error ?? "worker_failed") }
         let response = output.withLock { Data($0.utf8) }
         return try JSONDecoder().decode(String.self, from: response)

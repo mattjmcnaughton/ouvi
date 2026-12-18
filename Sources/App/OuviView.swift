@@ -31,6 +31,7 @@ public struct OuviView: View {
     private let cancel: () -> Void
     private let loginItem: LoginItem?
     private let revealLogs: ((String) -> Void)?
+    private let chooseFolder: () -> String?
     private let log: AppLog
     /// Review's Copy all and Dismiss chords; the shell sets the configured ones.
     private var reviewShortcuts = ReviewShortcuts.defaults
@@ -45,7 +46,7 @@ public struct OuviView: View {
     private var reduceMotion: Bool { systemReduceMotion || !animateActivity }
     public init(presentation: Presentation, animateActivity: Bool = true, clock: Date? = nil,
                 preferences: Preferences, loginItem: LoginItem? = nil,
-                revealLogs: ((String) -> Void)? = nil, log: AppLog = .inert,
+                revealLogs: ((String) -> Void)? = nil, chooseFolder: @escaping () -> String? = { nil }, log: AppLog = .inert,
                 record: @escaping () -> Void = {}, stop: @escaping () -> Void = {},
                 cancel: (() -> Void)? = nil, copy: @escaping (String) -> Bool) {
         self.presentation = presentation
@@ -54,6 +55,7 @@ public struct OuviView: View {
         self.preferences = preferences
         self.loginItem = loginItem
         self.revealLogs = revealLogs
+        self.chooseFolder = chooseFolder
         self.log = log
         self.record = record
         self.stop = stop
@@ -84,18 +86,25 @@ public struct OuviView: View {
     }
 
     private var idle: Bool {
-        ![.awaitingAdmission, .recording, .transcribing, .fallback].contains(presentation.stage)
+        !presentation.stage.active && presentation.stage != .fallback
     }
 
     public var body: some View {
         VStack(spacing: 16) {
             if preferences.showingSettings && idle {
                 SettingsView(preferences: preferences, loginItem: loginItem, revealLogs: revealLogs,
-                             heightLimit: pageHeightLimit)
+                             heightLimit: pageHeightLimit, chooseFolder: chooseFolder, copy: copy)
             } else {
                 header
                 switch presentation.stage {
                 case .ready: ready
+                case .cleaning:
+                    HStack(spacing: 10) {
+                        if !reduceMotion { ProgressView().controlSize(.small) }
+                        title("Cleaning up…")
+                    }.padding(.top, 12)
+                    caption("Sending transcript text to \(presentation.cleanupHost).")
+                    action("Cancel", action: cancel).keyboardShortcut(.cancelAction)
                 case .awaitingAdmission, .transcribing:
                     if presentation.stage == .transcribing { trace.opacity(0.6) }
                     HStack(spacing: 10) {
@@ -106,7 +115,7 @@ public struct OuviView: View {
                 case .recording: recording
                 case .fallback: review
                 case .cancelled:
-                    message("Recording cancelled", symbol: "mic.slash", detail: "Audio already sent can’t be recalled.")
+                    message("Recording cancelled", symbol: "mic.slash", detail: "Audio or text already sent can’t be recalled.")
                     back
                 case .noSpeech:
                     message("No speech detected", symbol: "waveform.slash", detail: "Check the input volume on your microphone and try again.")
@@ -129,10 +138,11 @@ public struct OuviView: View {
             Brand()
             Spacer()
             if let provider = presentation.provider ?? preferences.settings?.provider {
-                Label(providerName(provider), systemImage: "cloud")
+                let destination = preferences.settings?.speech.override.flatMap { URL(string: $0)?.host } ?? providerName(provider)
+                Label(destination, systemImage: "cloud").lineLimit(1).truncationMode(.middle)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
-                    .help("Audio goes to \(providerName(provider)) using \(presentation.modelID ?? preferences.settings?.model ?? "").")
+                    .help("Audio goes to \(destination) using \(presentation.modelID ?? preferences.settings?.model ?? "").")
             }
             if preferences.settings != nil && !needsKey && presentation.stage == .ready {
                 Button(action: preferences.openSettings) {
@@ -235,7 +245,12 @@ public struct OuviView: View {
         HStack {
             title("Transcript")
             Spacer()
-            if presentation.editorMode == .vim {
+            if presentation.hasOriginal {
+                Picker("Transcript version", selection: Binding(get: { presentation.showingOriginal }, set: { presentation.showOriginal($0) })) {
+                    Text("Cleaned").tag(false)
+                    Text("Original").tag(true)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 150)
+            } else if presentation.editorMode == .vim {
                 Text(presentation.editorLabel).font(.callout).foregroundStyle(.secondary)
                     .accessibilityIdentifier("review-editor-mode")
             } else {
@@ -262,6 +277,18 @@ public struct OuviView: View {
             .keyboardShortcut(reviewShortcuts.copy.keyEquivalent, modifiers: reviewShortcuts.copy.eventModifiers)
             .disabled(presentation.transcript?.isEmpty != false)
             .help("Copy edited transcript (\(reviewShortcuts.copy.display))")
+        }
+        if presentation.reviewNote != nil || presentation.store != nil {
+            VStack(spacing: 3) {
+                if presentation.hasOriginal && presentation.editorMode == .vim { caption(presentation.editorLabel) }
+                if let note = presentation.reviewNote { caption(note) }
+                if presentation.saveFailed {
+                    Text("Copied, but couldn’t save. Choose a private, writable folder in General.").font(.callout)
+                } else if let store = presentation.store {
+                    Text("Copy and Cut save to \((store.folder.path as NSString).abbreviatingWithTildeInPath)")
+                        .font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(store.folder.path)
+                }
+            }
         }
     }
 

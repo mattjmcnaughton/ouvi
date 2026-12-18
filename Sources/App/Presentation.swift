@@ -37,8 +37,10 @@ public enum DemoIssue: String, CaseIterable {
 }
 
 public enum DemoStage: Equatable {
-    case ready, awaitingAdmission, recording, transcribing, fallback, cancelled, noSpeech
+    case ready, awaitingAdmission, recording, transcribing, cleaning, fallback, cancelled, noSpeech
     case issue(DemoIssue)
+
+    var active: Bool { [.awaitingAdmission, .recording, .transcribing, .cleaning].contains(self) }
 }
 
 /// Main-actor visibility/copy authority. The backend separately owns admission.
@@ -48,6 +50,13 @@ public final class Presentation: ObservableObject {
     @Published public private(set) var stage: DemoStage = .ready
     @Published public private(set) var transcript: String?
     @Published public private(set) var copied = false
+    @Published private(set) var showingOriginal = false
+    @Published private(set) var saveFailed = false
+    private(set) var cleanupHost = ""
+    private(set) var reviewNote: String?
+    private(set) var store: TranscriptStore?
+    private var alternate: String?
+    var hasOriginal: Bool { alternate != nil }
     @Published public private(set) var editorMode: EditorMode
     @Published public private(set) var editorLabel: String
     @Published public private(set) var editorID = UUID()
@@ -117,8 +126,14 @@ public final class Presentation: ObservableObject {
         stage = .transcribing
     }
 
-    public func complete(requestID: UUID, text: String) {
-        guard self.requestID == requestID, stage == .transcribing else { return }
+    func cleaning(host: String) {
+        guard stage == .transcribing else { return }
+        cleanupHost = host
+        stage = .cleaning
+    }
+
+    func complete(requestID: UUID, text: String, cleaned: String? = nil, note: String? = nil, store: TranscriptStore? = nil) {
+        guard self.requestID == requestID, stage == .transcribing || stage == .cleaning else { return }
         self.requestID = nil
         levels = []
         recordingStarted = nil
@@ -127,12 +142,27 @@ public final class Presentation: ObservableObject {
             stage = .noSpeech
             return
         }
-        transcript = text
+        self.store = store
+        reviewNote = note
+        alternate = cleaned == nil ? nil : text
+        transcript = cleaned ?? text
         stage = .fallback // Review only; never automatic clipboard delivery.
     }
 
+    func showOriginal(_ original: Bool) {
+        guard stage == .fallback, original != showingOriginal, let alternate else { return }
+        editorID = UUID()
+        discardEditor?()
+        discardEditor = nil
+        self.alternate = transcript
+        transcript = alternate
+        showingOriginal = original
+        copied = false
+        saveFailed = false
+    }
+
     public func cancel() {
-        guard [.awaitingAdmission, .recording, .transcribing, .fallback].contains(stage) else { return }
+        guard stage.active || stage == .fallback else { return }
         reset()
         stage = .cancelled
     }
@@ -146,6 +176,12 @@ public final class Presentation: ObservableObject {
         discardEditor?()
         discardEditor = nil
         transcript = nil
+        alternate = nil
+        showingOriginal = false
+        saveFailed = false
+        store = nil
+        reviewNote = nil
+        cleanupHost = ""
         copied = false
         nearLimit = false
         levels = []
@@ -177,6 +213,10 @@ public final class Presentation: ObservableObject {
     func copySelection(_ text: String, session: UUID, using write: (String) -> Bool) -> Bool {
         guard stage == .fallback, editorID == session, !text.isEmpty else { return false }
         let success = write(text)
+        if success, let store {
+            do { try store.save(text); saveFailed = false }
+            catch { saveFailed = true }
+        }
         copied = success && text == transcript
         return success
     }
@@ -184,6 +224,6 @@ public final class Presentation: ObservableObject {
     /// Only an explicit Copy action may invoke this effect. Failure leaves Copy available.
     public func copy(using write: (String) -> Bool) {
         guard stage == .fallback, let transcript, !transcript.isEmpty else { return }
-        copied = write(transcript)
+        _ = copySelection(transcript, session: editorID, using: write)
     }
 }

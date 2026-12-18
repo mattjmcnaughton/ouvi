@@ -11,7 +11,7 @@ enum RequestProbe {
         let previews = AsyncStream<String>.makeStream()
         let request = HelperRequest(settings: preferences.settings, helper: helper) { previews.continuation.yield($0) }
         let admission = try await request.reserve()
-        precondition(admission.provider == "custom" && admission.editorMode == .vim)
+        precondition(admission.provider == preferences.settings?.provider && admission.editorMode == .vim)
         request.sink([Float](repeating: 0.5, count: 32000).withUnsafeBytes { Data($0) })
         let outcome = Task { try await request.result() }
         switch CommandLine.arguments[2] {
@@ -34,13 +34,20 @@ enum RequestProbe {
             request.cancel()
             do { _ = try await outcome.value; fatalError("delivered cancelled request") }
             catch is CancellationError { return }
-        case "changed":
+        case "changed", "cleanup-changed":
             let path = URL(fileURLWithPath: preferences.settingsPath!)
             var settings = preferences.settings!
-            settings.sendVocabulary.toggle()
+            let cleanup = CommandLine.arguments[2] == "cleanup-changed"
+            if cleanup { settings.cleanupBaseUrl = settings.baseUrl }
+            else { settings.sendVocabulary.toggle() }
             let encoder = JSONEncoder()
             encoder.keyEncodingStrategy = .convertToSnakeCase
             try encoder.encode(settings).write(to: path)
+            if cleanup {
+                request.cancel()
+                do { _ = try await request.clean("um two"); fatalError("cleaned with changed address") }
+                catch let error as BackendFailure where error == .configuration { return }
+            }
             request.finish()
             do { _ = try await outcome.value; fatalError("sent after settings changed") }
             catch let error as BackendFailure where error == .configuration { return }

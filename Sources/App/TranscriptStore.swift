@@ -1,0 +1,103 @@
+import Foundation
+
+struct TranscriptStore {
+    let folder: URL
+
+    init(_ path: String, environment: [String: String] = ProcessInfo.processInfo.environment) {
+        if path.isEmpty {
+            let root = environment["XDG_STATE_HOME"].flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil }
+                ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/state")
+            folder = root.appendingPathComponent("ouvi/transcripts", isDirectory: true)
+        } else {
+            folder = URL(fileURLWithPath: path, isDirectory: true)
+        }
+    }
+
+    struct Entry: Identifiable {
+        let id: String
+        let date: Date
+        let preview: String
+        fileprivate let inode: ino_t
+    }
+
+    private func directory() throws -> Int32 {
+        let fd = open(folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_uid == getuid(), info.st_mode == S_IFDIR | 0o700 else {
+            close(fd)
+            throw POSIXError(.EACCES)
+        }
+        return fd
+    }
+
+    func save(_ text: String) throws {
+        guard !text.allSatisfy(\.isWhitespace) else { return }
+        guard text.utf8.count <= 1 << 20 else { throw POSIXError(.EFBIG) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        let dir = try directory()
+        defer { close(dir) }
+        let stamp = Date.now.ISO8601Format(.iso8601.timeSeparator(.omitted))
+        let name = "ouvi-\(stamp)-\(UUID().uuidString).txt"
+        let fd = openat(dir, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw POSIXError(.EIO) }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        do {
+            try file.write(contentsOf: Data(text.utf8))
+            try file.close()
+        } catch {
+            unlinkat(dir, name, 0)
+            throw error
+        }
+    }
+
+    // Only manage our own files. Never follow a substituted link, open a device
+    // or delete a replacement that wasn't in the list the user confirmed.
+    private func inspect(_ name: String, in dir: Int32) -> stat? {
+        var info = stat()
+        guard fstatat(dir, name, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_uid == getuid(),
+              info.st_mode == S_IFREG | 0o600, info.st_nlink == 1 else { return nil }
+        return info
+    }
+
+    func list() throws -> [Entry] {
+        let dir: Int32
+        do { dir = try directory() } catch POSIXError.ENOENT { return [] }
+        defer { close(dir) }
+        let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        return try names.compactMap { name -> Entry? in
+            guard name.range(of: #"\Aouvi-\d{4}-\d{2}-\d{2}T\d{6}Z-[0-9A-F-]{36}\.txt\z"#, options: .regularExpression) != nil,
+                  let info = inspect(name, in: dir) else { return nil }
+            let date = Date(timeIntervalSince1970: Double(info.st_birthtimespec.tv_sec) + Double(info.st_birthtimespec.tv_nsec) / 1e9)
+            let prefix = try read(name, in: dir, inode: info.st_ino, limit: 512)
+            return Entry(id: name, date: date, preview: String(prefix.prefix { !$0.isNewline }), inode: info.st_ino)
+        }.sorted { $0.date > $1.date }
+    }
+
+    private func read(_ name: String, in dir: Int32, inode: ino_t, limit: Int) throws -> String {
+        let fd = openat(dir, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { throw POSIXError(.EIO) }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_ino == inode, info.st_size <= 1 << 20,
+              inspect(name, in: dir)?.st_ino == inode else { throw POSIXError(.EACCES) }
+        let data = try FileHandle(fileDescriptor: fd).read(upToCount: limit) ?? Data()
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    func text(_ entry: Entry) throws -> String {
+        let dir = try directory()
+        defer { close(dir) }
+        return try read(entry.id, in: dir, inode: entry.inode, limit: 1 << 20)
+    }
+
+    func delete(_ entries: [Entry]) throws {
+        let dir = try directory()
+        defer { close(dir) }
+        for entry in entries {
+            guard inspect(entry.id, in: dir)?.st_ino == entry.inode, unlinkat(dir, entry.id, 0) == 0
+            else { throw POSIXError(.EIO) }
+        }
+    }
+}

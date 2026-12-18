@@ -43,7 +43,7 @@ class Realtime(BaseHTTPRequestHandler):
     def do_GET(self):
         self.connection.settimeout(5)
         assert self.path == "/v1/realtime?intent=transcription"
-        assert "Authorization" not in self.headers
+        assert self.headers.get("Authorization") == self.server.authorization
         nonce = self.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
         self.protocol_version = "HTTP/1.1"
         self.send_response_only(101)
@@ -114,7 +114,11 @@ def smoke(root, server):
     save(b"config_invalid: streaming", provider="openrouter", external_model=None, base_url=None, use_streaming=True)
     save(b"config_invalid: streaming", provider="openai", external_model="gpt-live-transcribe", base_url=None)
     save(b"config_invalid: vocabulary", vocabulary=["bad\nterm"])
+    save(b"config_invalid: transcripts folder", transcripts_dir="../relative")
+    save(b"config_invalid: provider or base URL", cleanup_base_url="http://example.org/v1")
+    save(b"config_invalid: model", cleanup_model="bad model")
     save()
+    run(helper, "postprocess", data=b"off", error=b"configuration")
     config = root / "config/ouvi/config.json"
     assert config.stat().st_mode & 0o777 == 0o600
     run(probe, helper, "cancel")
@@ -135,6 +139,7 @@ def smoke(root, server):
     with HTTPServer(("127.0.0.1", 0), Realtime) as live:
         live.results = []
         live.fail = False
+        live.authorization = None
         threading.Thread(target=live.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{live.server_port}/v1"
         save(use_streaming=True, base_url=url)
@@ -143,10 +148,16 @@ def smoke(root, server):
         save(use_streaming=True, base_url=url, send_vocabulary=True)
         live.fail = True
         run(probe, helper, "stream-error")
+        live.fail = False
+        live.authorization = "Bearer live-only"
+        save(provider="openai", use_streaming=True, base_url=url)
+        run(helper, "key", "set", "openai", data=b"live-only")
+        assert run(probe, helper, "stream") == b"Corrected.\n"
         live.shutdown()
         commit = {"type": "input_audio_buffer.commit"}
         assert live.results == [({"model": "fixture"}, commit), ({"model": "fixture"}, None),
-                                ({"model": "fixture", "prompt": "Vocabulary: Ouvi, Test."}, commit)]
+                                ({"model": "fixture", "prompt": "Vocabulary: Ouvi, Test."}, commit),
+                                ({"model": "fixture"}, commit)]
     save(send_vocabulary=True)
     try:
         run(helper, "key", "set", "custom", data=b"fixture-only-token\n")
@@ -171,6 +182,36 @@ def smoke(root, server):
             before = len(server.requests)
             run(helper, "transcribe", wav, error=error)
             assert len(server.requests) == before + 1
+        chat = dict(provider="openai", postprocess=True, cleanup_provider="openai",
+                    cleanup_base_url=server.base_url + "/chat-only", cleanup_model="edit", send_vocabulary=True)
+        save(**chat)
+        run(helper, "key", "set", "openai", data=b"speech-only")
+        before = len(server.requests)
+        run(helper, "postprocess", data=b"um two", error=b"credential_unavailable")
+        run(helper, "key", "set", "openai", "--cleanup", data=b"text-only")
+        run(probe, helper, "cleanup-changed")
+        save(**chat)
+        assert len(server.requests) == before
+        server.reply = {"status": 200, "json": {"choices": [{"message": {"content": "2"}}]}}
+        assert run(helper, "postprocess", data=b"um two") == b"2\n"
+        sent = server.requests[-1]
+        assert sent["path"] == "/v1/chat-only/chat/completions"
+        assert sent["headers"]["authorization"] == "Bearer text-only"
+        assert set(sent["fields"]) == {"model", "messages"} and sent["fields"]["model"] == "edit"
+        system, user = sent["fields"]["messages"]
+        assert system["role"] == "system" and "Ouvi" not in system["content"]
+        assert user == {"role": "user", "content": "um two"}
+        server.reply = {"status": 200, "json": {"text": "Speech."}}
+        assert run(helper, "transcribe", wav) == b"Speech.\n"
+        assert server.requests[-1]["headers"]["authorization"] == "Bearer speech-only"
+        save(**{**chat, "cleanup_base_url": server.base_url})
+        for code, error in [(307, b"external_failed"), (403, b"external_unauthorized")]:
+            server.reply = {"status": code, "body": b"private", "location": server.base_url + "/redirect"}
+            before = len(server.requests)
+            run(helper, "postprocess", data=b"um two", error=error)
+            assert len(server.requests) == before + 1
+            assert server.requests[-1]["headers"]["authorization"] == "Bearer speech-only"
+        save()
         server.reply = {"hang": True}
         before = len(server.requests)
         with subprocess.Popen([probe, helper, "interrupt"], env=env, stdin=subprocess.PIPE) as child:
@@ -180,9 +221,21 @@ def smoke(root, server):
                 time.sleep(0.05)
             child.communicate(b"cancel\n", timeout=5)
             assert not child.returncode and len(server.requests) == before + 1
+        default = root / "state/ouvi/transcripts"
+        chosen = root / "chosen"
+        for folder in (default, chosen):
+            folder.mkdir(parents=True, mode=0o700)
+            (folder / "fixture.txt").write_text("example")
+        save(save_transcripts=True, transcripts_dir=str(chosen))
     finally:
         run(helper, "uninstall", "--yes")
-    assert not config.exists() and not json.loads(run(helper, "settings", "show"))["api_keys"]["custom"]
+    assert not config.exists() and not default.exists() and (chosen / "fixture.txt").exists()
+    save(**chat)
+    shown = json.loads(run(helper, "settings", "show"))
+    assert not shown["api_keys"]["openai"] and not shown["cleanup_key"]
+    save()
+    assert not json.loads(run(helper, "settings", "show"))["api_keys"]["custom"]
+    run(helper, "uninstall", "--yes")
     subprocess.run(verify, check=True)
 
 

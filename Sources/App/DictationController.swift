@@ -2,6 +2,8 @@ import Foundation
 
 @MainActor
 protocol DictationRequest: AnyObject {
+    var settings: StoredSettings? { get }
+    func clean(_ text: String) async throws -> String
     /// Reads status, reserves the slot and opens the streaming upload.
     func reserve() async throws -> Admission
     /// Thread-safe: forwards canonical PCM to the open upload as capture produces it.
@@ -56,7 +58,7 @@ public final class DictationController {
     }
 
     public func record(source: RecordingSource = .button) {
-        guard ![.awaitingAdmission, .recording, .transcribing].contains(presentation.stage) else { return }
+        guard !presentation.stage.active else { return }
         let id = presentation.reserve()
         let request = makeRequest()
         self.request = request
@@ -73,7 +75,7 @@ public final class DictationController {
                 guard presentation.requestID == id, !Task.isCancelled else { request.cancel(); return }
                 guard allowed else { throw CaptureFailure.permission }
                 let forward = request.sink
-                let capture = makeCapture({ data in sent.add(data.count); forward(data) }) { [weak self] event in
+                let capture = makeCapture({ data in sent.add(data.count); forward(data) }) { [weak self = self] event in
                     self?.received(event, id: id)
                 }
                 self.capture = capture
@@ -111,6 +113,7 @@ public final class DictationController {
         case .awaitingAdmission: stage = "admission"
         case .recording: stage = "recording"
         case .transcribing: stage = "transcribing"
+        case .cleaning: stage = "cleaning"
         default: stage = nil // Nothing active: the app quitting, for example.
         }
         if let stage { log.record(.recordingCancelled, AppLogFields(stage: stage)) }
@@ -132,7 +135,25 @@ public final class DictationController {
             self.request = nil
             log.record(text.isEmpty ? .transcriptionNoSpeech : .transcriptionCompleted,
                        AppLogFields(durationMs: Self.milliseconds(since: mark)))
-            presentation.complete(requestID: id, text: text)
+            let settings = request.settings
+            var cleaned: String?
+            var note: String?
+            if let settings, settings.postprocess, !text.isEmpty {
+                presentation.cleaning(host: settings.cleanup.host)
+                do {
+                    cleaned = try await request.clean(text)
+                    note = "Cleaned by \(settings.cleanup.host) · \(settings.cleanupModelID)"
+                } catch {
+                    if (error as? BackendFailure)?.issue == .externalKey {
+                        note = "Showing original. Check your Cleanup key’s permissions for chat completions."
+                    } else {
+                        note = "Cleanup failed. Showing the original transcript."
+                    }
+                }
+                guard presentation.requestID == id, !Task.isCancelled else { return }
+            }
+            let store = settings.flatMap { $0.saveTranscripts ? TranscriptStore($0.transcriptsDir) : nil }
+            presentation.complete(requestID: id, text: text, cleaned: cleaned, note: note, store: store)
         } catch { fail(error, id: id) }
     }
 

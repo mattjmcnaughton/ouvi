@@ -71,6 +71,7 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
                       preferences: preferences,
                       loginItem: login,
                       revealLogs: revealLogs,
+                      chooseFolder: { [weak self] in self?.chooseTranscriptFolder() },
                       log: appLog,
                       record: { [weak self] in
                           guard let self else { return }
@@ -102,7 +103,7 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
         // Only events delivered to this app, and never review-mode Escape.
         escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, event.keyCode == 53,
-                  [.awaitingAdmission, .recording, .transcribing].contains(presentation.stage) else { return event }
+                  presentation.stage.active else { return event }
             if synthetic { presentation.cancel() } else { dictation.cancel() }
             return nil
         }
@@ -181,13 +182,14 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
         case .awaitingAdmission: (symbol, state) = (nil, "Preparing to record")
         case .recording: (symbol, state) = (nil, "Recording")
         case .transcribing: (symbol, state) = (nil, "Transcribing")
+        case .cleaning: (symbol, state) = (nil, "Cleaning up")
         case .fallback: (symbol, state) = ("text.cursor", "Transcript ready to review")
         case .issue: (symbol, state) = ("exclamationmark.triangle", "Needs attention")
         }
         let name = synthetic ? "ouvi synthetic demo" : Preferences.appName
         statusItem.button?.image = symbol.map { NSImage(systemSymbolName: $0, accessibilityDescription: name) }
             ?? StatusIcon.ring(recording: stage == .recording, accessibilityDescription: name)
-        pulseStatusItem(stage == .transcribing)
+        pulseStatusItem(stage == .transcribing || stage == .cleaning)
         statusState = state
         labelStatusItem()
         // The macOS microphone prompt closes the transient popover. Only for the
@@ -249,6 +251,19 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
         } else {
             showPopoverForKeyboard()
         }
+    }
+
+    private func chooseTranscriptFolder() -> String? {
+        let picker = NSOpenPanel()
+        picker.canChooseFiles = false
+        picker.canChooseDirectories = true
+        picker.canCreateDirectories = true
+        picker.message = "ouvi will use a private ouvi-transcripts folder inside the folder you choose."
+        picker.prompt = "Choose"
+        popover.behavior = .applicationDefined
+        defer { popover.behavior = .transient; surface.view.window?.makeKey() }
+        guard picker.runModal() == .OK, let parent = picker.url else { return nil }
+        return parent.appendingPathComponent("ouvi-transcripts").path
     }
 
     private static func copy(_ text: String) -> Bool {
@@ -374,7 +389,7 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
         let stage = presentation.stage
         switch name {
         case .cancel:
-            if pressed, [.awaitingAdmission, .recording, .transcribing].contains(stage) { dictation.cancel() }
+            if pressed, stage.active { dictation.cancel() }
         case .record:
             let phase: ShortcutGesture.Phase
             switch stage {
@@ -430,7 +445,7 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
         guard panelShown else { return }
         let stage = presentation.stage
         switch stage {
-        case .awaitingAdmission, .recording, .transcribing:
+        case .awaitingAdmission, .recording, .transcribing, .cleaning:
             panel.orderFrontRegardless()
         case .fallback, .issue:
             panel.makeKeyAndOrderFront(nil)
@@ -450,7 +465,7 @@ final class ShellDelegate: NSObject, NSApplicationDelegate {
     /// Copy all succeeded in the panel: the text is on this Mac's clipboard, so
     /// close, discard the review and give the keys back.
     private func copiedInPanel() {
-        guard panelShown, presentation.stage == .fallback, presentation.copied else { return }
+        guard panelShown, presentation.stage == .fallback, presentation.copied, !presentation.saveFailed else { return }
         hidePanel()
         presentation.reset()
     }

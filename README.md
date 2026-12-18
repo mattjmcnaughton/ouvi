@@ -37,8 +37,8 @@ You only do this once per install. macOS then asks for microphone access the fir
 ## Set up
 
 1. Click the ouvi ring in the menu bar, then the gear.
-2. Under **Provider**, pick **OpenAI**, **OpenRouter**, or **Custom** (any OpenAI-compatible `/v1` URL), choose a model, and add your API key. Keys live in your login Keychain.
-3. Click **Save**.
+2. Under **Speech**, pick **OpenAI**, **OpenRouter**, or **Custom** and choose a model. Leave Endpoint blank for the preset or enter an API base URL like `https://us.api.openai.com/v1`. Custom requires an address and model.
+3. Click **Save**, then **Add…** to save a key in your login Keychain. Keys are optional for unauthenticated Custom servers. Changing the provider or address requires a key for that destination.
 
 | Provider | Models | Streaming |
 | --- | --- | --- |
@@ -59,12 +59,22 @@ You only do this once per install. macOS then asks for microphone access the fir
 
 You can change these in Settings › Shortcuts. The review box is editable, with an optional Vim mode, and copying is always an explicit click or shortcut. ouvi never pastes into other apps by itself.
 
+### Optional transcript cleanup and history
+
+Both start **off**. You can use either without the other.
+
+- In **Settings › Cleanup**, enable **Transcript post-processing** and choose the provider, endpoint and model independently of Speech. The default is `gpt-4.1-mini` on OpenAI or `openai/gpt-4.1-mini` on OpenRouter. Save, then add a key with chat completions access. The same provider at the same address shares a key across both tabs.
+- After Stop, the model removes fillers and corrects punctuation and spoken numbers. Live previews stay raw. Review **Cleaned** and **Original** before copying: models can change meaning. Each version keeps your edits until dismissal. If cleanup fails, you still get the original.
+- In **Settings › General**, enable **Save transcripts to disk**. Each successful Copy or Cut in review saves exactly what you copied, including edits or just the selection. Dismissing without copying saves nothing. **Browse transcripts…** works even with saving off. Read, copy, reveal in Finder or delete individual files, or confirm **Delete all** for the listed files. Copying from history doesn't create another file.
+
 ## Privacy
 
-- Audio goes only to the provider you chose, over HTTPS (plain HTTP only to `localhost`). There is no telemetry, retry, or fallback to another provider.
+- Audio goes only to Speech. Cleanup sends the finished transcript text, never audio, to its configured provider. Two services may see the content under separate retention policies. Cancel stops delivery to review but can't recall data already sent. Connections use HTTPS (plain HTTP only on loopback). There is no telemetry, retry, redirect or fallback to another provider.
+- History is plain text, one dated `.txt` file (`0600`) in a private folder (`0700`). The default is `$XDG_STATE_HOME/ouvi/transcripts` or `~/.local/state/ouvi/transcripts`, outside iCloud Drive by default. **Change…** uses `ouvi-transcripts` inside the folder you pick, without changing the parent's permissions or moving past files. Choose a local folder to avoid sync. Spotlight may index files and Time Machine may back them up. Disabling history doesn't delete files or backups. There is no automatic expiry.
+- Review and history mark copies for this Mac only. Local clipboard managers and destination apps can still retain or transmit the text.
 - Recordings stay in memory and are never written to disk.
 - A short-lived helper inside the app (`Contents/Helpers/ouvi`) does all networking and Keychain access, so the menu bar app itself never talks to the network.
-- Vocabulary hints are sent only if you turn on **Send vocabulary to provider** in Settings › Provider.
+- Vocabulary hints are sent only to Speech if you turn on **Send vocabulary to provider** in Settings › Writing.
 - Settings live in `~/.config/ouvi/config.json` and logs in `~/.local/state/ouvi/logs/`. Logs record fixed event names, durations, and sizes, never audio or transcripts.
 
 For the full picture, including how to check these claims yourself, see the [security and privacy audit](docs/SECURITY-PRIVACY-AUDIT.md).
@@ -74,13 +84,17 @@ For the full picture, including how to check these claims yourself, see the [sec
 The cask also links the helper as `ouvi`:
 
 ```sh
-ouvi transcribe meeting.wav       # upload a whole file with your saved settings
+ouvi transcribe meeting.wav       # speech only, no cleanup or history
+ouvi postprocess < draft.txt      # send text only, requires Cleanup enabled
 ouvi settings show                # print settings as JSON
 ouvi key set openai < key.txt     # store a key from stdin
-ouvi uninstall --yes              # delete ouvi's settings, logs, and Keychain keys
+ouvi key set openrouter --cleanup < key.txt  # target the saved Cleanup address
+ouvi uninstall --yes              # delete settings, logs, default history and keys
 ```
 
 ## Uninstall
+
+Keep a copy of any transcripts you want before uninstalling. The commands below delete the default history. Separately chosen folders outside ouvi's settings and state directories remain.
 
 ```sh
 /Applications/ouvi.app/Contents/MacOS/ouvi --unregister-login-item

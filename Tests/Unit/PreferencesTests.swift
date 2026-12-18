@@ -47,7 +47,10 @@ final class PreferencesTests: XCTestCase {
                                                      "record_shortcut", "cancel_shortcut",
                                                      "copy_shortcut", "dismiss_shortcut", "transcription_mode",
                                                      "provider", "base_url", "external_model", "send_vocabulary",
-                                                     "use_streaming"])
+                                                     "use_streaming", "postprocess", "cleanup_provider", "cleanup_base_url",
+                                                     "cleanup_model", "save_transcripts", "transcripts_dir"])
+        XCTAssertEqual(object?["postprocess"] as? Bool, false)
+        XCTAssertEqual(object?["save_transcripts"] as? Bool, false)
         XCTAssertEqual(object?["transcription_mode"] as? String, "external")
         XCTAssertEqual(object?["send_vocabulary"] as? Bool, false, "vocabulary stays local unless enabled")
         XCTAssertEqual(object?["record_shortcut"] as? String, "ctrl+option+space")
@@ -133,8 +136,7 @@ final class PreferencesTests: XCTestCase {
         XCTAssertEqual(preferences.presets["openrouter"]?.models.last,
                        PresetModel(id: "microsoft/mai-transcribe-2.5", name: "MAI-Transcribe 2.5", vocabulary: "ignored"))
         XCTAssertEqual(preferences.presets["openai"]?.models, [], "a helper without suggestions still loads")
-        // Moving to a preset sends explicit nulls, so the file's custom address is
-        // cleared (a preset refuses one), and no model_id at all.
+        // Moving to a preset clears the previous provider's address.
         var preset = loaded
         preset.provider = "openrouter"
         preset.baseUrl = nil

@@ -102,7 +102,7 @@ uninstall:
     done
     echo "  its login item and microphone access"
     echo "  settings: $config/ouvi"
-    echo "  logs: $state/ouvi"
+    echo "  logs and default saved transcripts: $state/ouvi"
     echo "  API keys saved for this settings folder (login Keychain, {{bundle_id}}.api-key)"
     read -r -p "Continue? [y/N] " answer
     if [ "$answer" != "y" ] && [ "$answer" != "Y" ]; then

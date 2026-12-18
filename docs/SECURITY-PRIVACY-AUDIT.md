@@ -1,14 +1,15 @@
 # Security and privacy audit
 
-Checked against the source at commit `f1a3f9e` (2026-12-18) and the 0.1.1
-Homebrew cask on homebrew-tap's `feat/ouvi-cask` branch. If either has changed
-since, re-check the parts it touches.
+Original review: `f1a3f9e` and the 0.1.1 Homebrew cask. Updated 2026-12-18
+for transcript storage, cleanup and endpoint overrides in this source tree.
+These features are not in 0.1.1.
 
 **Short version:** ouvi is plain Swift that uses only Apple's own frameworks.
 It has no third-party code. It sends your audio to one place: the speech-to-text
 provider you set up (OpenAI, OpenRouter, or a Custom address). It sends no
-analytics or crash reports, has no updater, and never saves your recordings or
-transcripts.
+analytics or crash reports, has no updater, and never saves recordings.
+Sending transcript text for cleanup and saving text to disk are separate
+choices. Both default to off, including for existing settings files.
 
 This is a source review, not a penetration test or a network capture on a
 physical Mac. The [last section](#check-it-yourself) shows how to check each
@@ -33,21 +34,35 @@ claim yourself.
 
 ## What leaves your Mac, and when
 
-Only the helper talks to the network, and only to your configured provider.
+Only the helper makes provider requests, using the destinations you configure.
 
 | When | What is sent | Where |
 | --- | --- | --- |
 | You press **Stop** (the default) | The recording as a 16 kHz mono WAV, the model name, the language (`en`), and your API key | `<provider>/audio/transcriptions` |
 | You speak, with **Stream audio** on | The same audio in small pieces as you talk, then a final "done" message | The provider's live-transcription address |
 | **Send vocabulary to provider** is on | Your vocabulary list, as a hint next to the audio | Same request |
-| You click **Check streaming with OpenRouter**, or stream with an OpenRouter model ouvi doesn't list | Your OpenRouter key, to ask which models can stream | `openrouter.ai` |
+| You click **Check streaming with OpenRouter**, or stream with an OpenRouter model ouvi doesn't list | Your OpenRouter key, to ask which models can stream | Speech's realtime address plus `/models` |
+| Cleanup is on and a nonempty transcript returns after Stop, or you invoke `ouvi postprocess` | Finished text, a fixed editing instruction, model ID and configured key. No audio, live preview or separate vocabulary list. | Cleanup's base URL plus `/chat/completions` |
 
-The provider addresses are:
+Speech and Cleanup choose independently. The default addresses are:
 
 - **OpenAI:** `https://api.openai.com/v1`
 - **OpenRouter:** `https://openrouter.ai/api/v1`, and `https://openrouter.ai/api/alpha/realtime` for streaming
 - **Custom:** the address you type. It must use HTTPS, except `localhost`,
   `127.0.0.1`, or `[::1]`, which may use plain HTTP.
+
+Both presets accept overrides with the same restrictions as Custom. For
+streaming, an override uses its own base plus `/realtime` over WSS (WS for
+loopback HTTP). Check the host before saving. An override can point to a
+different operator, even if the preset name stays the same.
+
+The app sends a settings fingerprint on its private pipe. The helper checks
+it before uploading, streaming or cleaning. Editing Cleanup mid-recording
+can't redirect that recording. Cancel invalidates the review session before
+interrupting the helper. It can't recall content already sent. If cleanup
+fails, the original remains available; no other model is tried by ouvi.
+The two services can retain content independently. An editing prompt can't
+guarantee fidelity, so compare versions before copying.
 
 **ouvi sends nothing else.** It has no telemetry, account, update check, or
 crash reporter. If a request fails, ouvi shows the error and stops. It never
@@ -55,10 +70,10 @@ retries, never falls back to another provider, and refuses HTTP redirects.
 
 A few details matter:
 
-- **Cancel before Stop sends nothing.** Without streaming, audio stays in
+- **Cancel before Stop sends no batch audio.** Without streaming, audio stays in
   memory until you press Stop. With streaming on, audio has already left as you
   spoke, so Cancel only stops what comes next.
-- **A silent recording isn't sent.** If the audio has no sound above a very low
+- **A silent batch recording isn't sent.** If the audio has no sound above a very low
   level, ouvi skips the upload.
 - **Streaming waits for real audio.** It opens no connection until the
   microphone delivers its first sound, so a pending permission prompt doesn't
@@ -82,10 +97,20 @@ network when you use it as described above.
 
 | What | Where | Contents |
 | --- | --- | --- |
-| Settings | `~/.config/ouvi/config.json` (or under `$XDG_CONFIG_HOME`) | Provider, model, Custom address, vocabulary, shortcuts, editor mode, and on/off switches. **No API keys.** The folder is readable only by you (`0700`), and so is the file (`0600`). ouvi refuses to read them if anyone else can. |
-| API keys | Your login Keychain, under the service name `com.mattjmcnaughton.ouvi.api-key` | One item per provider. A Custom key is tied to the address you saved it with, so changing the address never sends your old key to a new server. |
+| Settings | `~/.config/ouvi/config.json` (or under `$XDG_CONFIG_HOME`) | Providers, models, endpoints, transcript folder, vocabulary, shortcuts, editor mode, and switches. **No API keys.** The helper checks owner and modes (`0700` directory, `0600` file). |
+| API keys | Login Keychain, `com.mattjmcnaughton.ouvi.api-key` and profile/provider-specific services under that prefix | Keys are scoped by config directory, provider and address. The preset and its exact default URL share a key. Overrides use a hash of the address and the helper also checks the binding inside the item. Switching addresses leaves old keys available at their original addresses until removed or uninstalled. |
 | Logs | `~/.local/state/ouvi/logs/app.log` (or under `$XDG_STATE_HOME`) | One line per event with a fixed name, such as `recording_started` or `review_copied`, plus a time, durations, byte counts, and error codes. **Never audio, transcripts, vocabulary, keys, provider replies, or file paths.** Readable only by you. Past 1 MB, the log rotates to `app.log.1`, so there are at most two files. |
-| Recordings and transcripts | Nowhere | Audio is held in memory and dropped after each request. The transcript lives only in the review box until you dismiss it. |
+| Audio and unsaved review drafts | Memory | The app drops both draft versions on dismissal. The CLI never adds history. |
+| Opt-in history | `$XDG_STATE_HOME/ouvi/transcripts` (normally `~/.local/state/ouvi/transcripts`) or your chosen location | Each successful review Copy or Cut saves the exported text only, skipping blank text. One timestamped plain text file (`0600`) in an owner-only folder (`0700`). |
+
+The app writes history itself. The folder picker uses a dedicated subfolder
+and refuses a non-private folder rather than changing existing permissions.
+Browsing checks names, owner, mode and file type, rejects links, and checks
+file identity again for reads and deletions. Delete all targets the listed
+files after confirmation. Turning saving off leaves browsing and deletion
+available. No expiry runs. Files are not encrypted by ouvi. Other processes
+running as you may read them. A chosen folder can sync, Spotlight may index
+files and Time Machine may retain copies after deletion.
 
 The logs do show when and how long you dictated, and which errors you hit.
 
@@ -109,14 +134,14 @@ so they don't appear in process lists.
 ouvi writes to the clipboard only when you click Copy, Cut, or Copy all, or
 use their shortcuts. It never pastes into other apps or presses Return for you.
 
-Copies are marked as **this Mac only**, so Universal Clipboard doesn't send
-them to your iPhone or other Macs. Clipboard managers and the app you paste
+Review and history request **this Mac only** (`currentHostOnly`) to disable
+Universal Clipboard sharing. Clipboard managers and the app you paste
 into can still keep the text. That is outside ouvi's control.
 
 ## Removing it
 
 ```sh
-ouvi uninstall --yes                              # settings, logs, and Keychain keys
+ouvi uninstall --yes                              # settings, logs, default history and Keychain keys
 brew uninstall --zap --cask ouvi                  # the app
 tccutil reset Microphone com.mattjmcnaughton.ouvi # the microphone permission
 ```
@@ -124,7 +149,8 @@ tccutil reset Microphone com.mattjmcnaughton.ouvi # the microphone permission
 Run `ouvi uninstall --yes` first. Homebrew quits the app and, with `--zap`,
 deletes `~/.config/ouvi` and `~/.local/state/ouvi`, but it can't remove
 Keychain items or folders you moved with `XDG_CONFIG_HOME` or
-`XDG_STATE_HOME`.
+`XDG_STATE_HOME`. The helper removes both profile directories including
+default history. It doesn't follow a setting to delete a separate custom folder.
 
 None of this revokes your API keys at the provider. Do that on the provider's
 website.
@@ -166,9 +192,10 @@ security find-generic-password -s com.mattjmcnaughton.ouvi.api-key  # names only
 ```
 
 **Build it yourself and compare.** With Xcode on an Apple silicon Mac, run
-`bash bundle.sh`, then `python3 Tests/smoke.py`. The smoke test checks the
+`bash bundle.sh`, `bash Tests/unit.sh`, then `python3 Tests/smoke.py` with
+a throwaway unlocked Keychain. The smoke test checks the
 signature and linkage. It also runs uploads, streaming, Cancel, and error
-handling against a stand-in provider on your own Mac, and checks that errors
+handling, endpoint-bound keys and text-only cleanup against a stand-in provider on your own Mac, and checks that errors
 never echo the provider's reply.
 
 What these checks don't cover: CI runs on hosted Macs without a real

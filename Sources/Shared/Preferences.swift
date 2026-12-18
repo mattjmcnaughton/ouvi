@@ -30,13 +30,19 @@ public struct StoredSettings: Equatable, Sendable, Codable {
     public var transcriptionMode: String
     /// `openai`, `openrouter` or `custom`.
     public var provider: String
-    /// Custom only; the presets fix their own.
+    /// Required for Custom, optional override for the presets.
     public var baseUrl: String?
     /// The provider's model; nil uses the preset's default.
     public var externalModel: String?
     /// Vocabulary leaves the Mac only when this is also on.
     public var sendVocabulary: Bool
     var useStreaming = false
+    var saveTranscripts = false
+    var transcriptsDir = ""
+    var postprocess = false
+    var cleanupProvider = "openai"
+    var cleanupBaseUrl: String?
+    var cleanupModel: String?
 
     public var external: Bool { transcriptionMode == "external" }
 
@@ -57,7 +63,7 @@ public struct StoredSettings: Equatable, Sendable, Codable {
     enum CodingKeys: String, CodingKey {
         case modelId, editorMode, networkIsolation, vocabulary, recordShortcut, cancelShortcut
         case copyShortcut, dismissShortcut, transcriptionMode, provider, baseUrl, externalModel, sendVocabulary
-        case useStreaming
+        case useStreaming, saveTranscripts, transcriptsDir, postprocess, cleanupProvider, cleanupBaseUrl, cleanupModel
     }
 
     /// Shortcuts and transcription default when absent, as from a helper built before them.
@@ -77,6 +83,12 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         externalModel = try values.decodeIfPresent(String.self, forKey: .externalModel)
         sendVocabulary = try values.decodeIfPresent(Bool.self, forKey: .sendVocabulary) ?? false
         useStreaming = try values.decodeIfPresent(Bool.self, forKey: .useStreaming) ?? false
+        saveTranscripts = try values.decodeIfPresent(Bool.self, forKey: .saveTranscripts) ?? false
+        transcriptsDir = try values.decodeIfPresent(String.self, forKey: .transcriptsDir) ?? ""
+        postprocess = try values.decodeIfPresent(Bool.self, forKey: .postprocess) ?? false
+        cleanupProvider = try values.decodeIfPresent(String.self, forKey: .cleanupProvider) ?? "openai"
+        cleanupBaseUrl = try values.decodeIfPresent(String.self, forKey: .cleanupBaseUrl)
+        cleanupModel = try values.decodeIfPresent(String.self, forKey: .cleanupModel)
     }
 
     /// A missing `model_id` keeps the file's; a null `base_url` or
@@ -97,10 +109,16 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         try values.encode(externalModel, forKey: .externalModel)
         try values.encode(sendVocabulary, forKey: .sendVocabulary)
         try values.encode(useStreaming, forKey: .useStreaming)
+        try values.encode(saveTranscripts, forKey: .saveTranscripts)
+        try values.encode(transcriptsDir, forKey: .transcriptsDir)
+        try values.encode(postprocess, forKey: .postprocess)
+        try values.encode(cleanupProvider, forKey: .cleanupProvider)
+        try values.encode(cleanupBaseUrl, forKey: .cleanupBaseUrl)
+        try values.encode(cleanupModel, forKey: .cleanupModel)
     }
 }
 
-/// A preset provider's fixed address, default model and suggested models, as
+/// A preset provider's default address, default model and suggested models, as
 /// the backend reports them. `models` is empty from a helper that predates them.
 public struct ProviderPreset: Equatable, Sendable, Codable {
     public let baseUrl: String
@@ -157,6 +175,7 @@ public final class Preferences: ObservableObject {
     @Published public private(set) var logsDir: String?
     /// Whether an API key is saved for each provider; never the key itself.
     @Published public private(set) var apiKeys: [String: Bool] = [:]
+    @Published private(set) var cleanupKey = false
     @Published public private(set) var presets: [String: ProviderPreset] = [:]
     /// A key being saved or removed, and the last such failure's code.
     @Published public private(set) var changingKey = false
@@ -197,6 +216,7 @@ public final class Preferences: ObservableObject {
             let settings: StoredSettings?
             let logsDir: String?
             let apiKeys: [String: Bool]?
+            let cleanupKey: Bool?
             let presets: [String: ProviderPreset]?
         }
         let output = Collected()
@@ -205,33 +225,36 @@ public final class Preferences: ObservableObject {
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         guard exit.status == 0, let data = output.text.data(using: .utf8),
               let shown = try? decoder.decode(Shown.self, from: data) else { return }
-        if keysOnly { apiKeys = shown.apiKeys ?? [:]; return }
+        cleanupKey = shown.cleanupKey ?? false
+        apiKeys = shown.apiKeys ?? [:]
+        if keysOnly { return }
         settingsPath = shown.path
         settingsExist = shown.exists
         // Published before the revision, so observers learn where to log first.
         if let logsDir = shown.logsDir, logsDir != self.logsDir { self.logsDir = logsDir }
         settings = shown.settings
-        apiKeys = shown.apiKeys ?? [:]
         presets = shown.presets ?? [:]
         settingsRevision += 1
     }
 
     /// Save `key` for `provider` in the Keychain through the helper, on stdin
     /// so it never appears in a process list. The app keeps no copy.
-    public func setKey(_ key: String, provider: String) {
-        changeKey(["key", "set", provider], input: Data((key + "\n").utf8), event: .apiKeySaved)
+    public func setKey(_ key: String, provider: String, cleanup: Bool = false) {
+        changeKey(["key", "set", provider], cleanup: cleanup, input: Data((key + "\n").utf8), event: .apiKeySaved)
     }
 
-    public func removeKey(provider: String) {
-        changeKey(["key", "remove", provider], input: nil, event: .apiKeyRemoved)
+    public func removeKey(provider: String, cleanup: Bool = false) {
+        changeKey(["key", "remove", provider], cleanup: cleanup, input: Data(), event: .apiKeyRemoved)
     }
 
-    private func changeKey(_ arguments: [String], input: Data?, event: AppEvent) {
+    private func changeKey(_ arguments: [String], cleanup: Bool, input: Data, event: AppEvent) {
         guard let run, !changingKey else { return }
+        let snapshot = try? settings?.fingerprint()
+        let flags = (cleanup ? ["--cleanup"] : []) + (snapshot == nil ? [] : ["--checked"])
         changingKey = true
         keyFailure = nil
         Task {
-            let exit = await run(arguments, input) { _ in }
+            let exit = await run(arguments + flags, (snapshot ?? Data()) + input) { _ in }
             changingKey = false
             if exit.status == 0 {
                 log.record(event)
@@ -284,9 +307,9 @@ public final class Preferences: ObservableObject {
     // MARK: The paired helper
 
     func supportsStreaming(_ model: String) async -> Bool? {
-        guard let run else { return nil }
+        guard let run, let snapshot = try? settings?.fingerprint() else { return nil }
         let reply = Collected()
-        let exit = await run(["streaming-models"], nil) { reply.append($0) }
+        let exit = await run(["streaming-models"], snapshot) { reply.append($0) }
         guard exit.status == 0 else { return nil }
         return reply.text.split(separator: "\n").contains(Substring(model))
     }

@@ -1,7 +1,12 @@
 import Foundation
 import os
 
-private let router = URL(string: "https://openrouter.ai/api/alpha/realtime")!
+private func realtime(_ settings: StoredSettings) throws -> URL {
+    if settings.provider == "openrouter", settings.speech.override == nil {
+        return URL(string: "https://openrouter.ai/api/alpha/realtime")!
+    }
+    return try settings.speech.url().appendingPathComponent("realtime")
+}
 
 private func session(timeout: TimeInterval) -> URLSession {
     let config = URLSessionConfiguration.ephemeral
@@ -14,10 +19,10 @@ private func session(timeout: TimeInterval) -> URLSession {
 }
 
 // A voice assistant or a file endpoint with streamed output isn't a live transcriber.
-func streamingModels(key: String) async throws -> [String] {
+func streamingModels(_ settings: StoredSettings, key: String) async throws -> [String] {
     let client = session(timeout: 10)
     defer { client.invalidateAndCancel() }
-    var request = URLRequest(url: router.appendingPathComponent("models"))
+    var request = URLRequest(url: try realtime(settings).appendingPathComponent("models"))
     request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
     let (bytes, response) = try await client.bytes(for: request)
     guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Failure("external_rejected") }
@@ -103,9 +108,9 @@ func stream(_ settings: StoredSettings, key: String?) async throws -> String {
     guard !first.isEmpty else { throw Failure("invalid_audio") }
     let scribe = settings.provider == "openrouter"
     if scribe && settings.presetStreaming == nil {
-        guard let key, try await streamingModels(key: key).contains(settings.model) else { throw Failure("external_rejected") }
+        guard let key, try await streamingModels(settings, key: key).contains(settings.model) else { throw Failure("external_rejected") }
     }
-    let base = try scribe ? router : settings.providerBase().appendingPathComponent("realtime")
+    let base = try realtime(settings)
     guard var parts = URLComponents(url: base, resolvingAgainstBaseURL: false) else { throw Failure("configuration") }
     parts.scheme = parts.scheme == "https" ? "wss" : "ws"
     parts.queryItems = scribe ? [URLQueryItem(name: "model", value: settings.model),

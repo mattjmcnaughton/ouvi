@@ -33,7 +33,7 @@ class FakeProvider:
                     {
                         "path": self.path,
                         "headers": {k.lower(): v for k, v in self.headers.items()},
-                        "fields": multipart_fields(
+                        "fields": json.loads(raw) if self.headers.get_content_type() == "application/json" else multipart_fields(
                             self.headers.get("Content-Type", ""), raw
                         ),
                     }

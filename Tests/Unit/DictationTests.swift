@@ -2,6 +2,11 @@ import XCTest
 
 @MainActor
 private final class ControlledRequest: DictationRequest {
+    var settings: StoredSettings?
+    var cleanup: CheckedContinuation<String, Error>?
+    func clean(_ text: String) async throws -> String {
+        try await withCheckedThrowingContinuation { cleanup = $0 }
+    }
     var admission: CheckedContinuation<Admission, Error>?
     var result: CheckedContinuation<String, Error>?
     var finished = false
@@ -34,6 +39,45 @@ private final class ControlledCapture: NativeCapture {
 final class DictationTests: XCTestCase {
     private static let vim = Admission(editorMode: .vim, modelID: "synthetic-model", provider: "openrouter")
     private static let standard = Admission(editorMode: .standard, modelID: "synthetic-model", provider: "openai")
+
+    @MainActor
+    func testCleanupAfterStopRespectsCancelAndKeepsOriginalOnDenial() async throws {
+        for scenario in ["cancel", "denied", "success"] {
+            let model = Presentation()
+            let request = ControlledRequest()
+            request.settings = StoredSettings(modelId: nil)
+            request.settings?.postprocess = true
+            request.settings?.cleanupBaseUrl = "https://chat.example/v1"
+            let controller = DictationController(presentation: model, makeRequest: { request },
+                permission: { true }, makeCapture: { _, _ in ControlledCapture() })
+            controller.record()
+            try await wait { request.admission != nil }
+            request.admission?.resume(returning: Self.standard)
+            try await wait { model.stage == .recording && request.result != nil }
+            XCTAssertNil(request.cleanup)
+            controller.stop()
+            request.result?.resume(returning: "um fifteen")
+            try await wait { request.cleanup != nil }
+            XCTAssertEqual(model.stage, .cleaning)
+            XCTAssertEqual(model.cleanupHost, "chat.example")
+            XCTAssertNil(model.transcript)
+            if scenario == "cancel" { controller.cancel() }
+            if scenario == "denied" {
+                request.cleanup?.resume(throwing: BackendFailure(code: "external_unauthorized"))
+            } else { request.cleanup?.resume(returning: "15") }
+            if scenario == "cancel" {
+                await Task.yield()
+                XCTAssertEqual(model.stage, .cancelled)
+                XCTAssertNil(model.transcript)
+                model.copy { _ in XCTFail("Cancelled transcript copied"); return false }
+            } else {
+                try await wait { model.stage == .fallback }
+                XCTAssertEqual(model.hasOriginal, scenario == "success")
+                XCTAssertEqual(model.transcript, scenario == "success" ? "15" : "um fifteen")
+                if scenario == "denied" { XCTAssertTrue(model.reviewNote?.contains("permissions") == true) }
+            }
+        }
+    }
 
     @MainActor
     func testLiveUnicodeReviewAndEmptyRecognitionDifferFromEmptyCapture() async throws {
