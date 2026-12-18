@@ -106,6 +106,25 @@ final class PresentationTests: XCTestCase {
         }
     }
 
+    func testTheClockStartsWhenTheMicrophoneOpens() async {
+        await MainActor.run {
+            let model = Presentation()
+            let stale = model.reserve()
+            model.cancel()
+            let live = model.reserve()
+            let opened = Date(timeIntervalSinceReferenceDate: 1_000)
+            model.listening(requestID: stale, started: opened)
+            XCTAssertNil(model.recordingStarted)
+            model.listening(requestID: live, started: opened)
+            XCTAssertEqual(model.stage, .awaitingAdmission, "listening is not admission")
+            XCTAssertTrue(model.admit(requestID: live, editorMode: .standard, modelID: "synthetic-model",
+                                      provider: "openai", started: opened.addingTimeInterval(4)))
+            XCTAssertEqual(model.recordingStarted, opened)
+            model.cancel()
+            XCTAssertNil(model.recordingStarted)
+        }
+    }
+
     func testLevelsFollowOnlyTheLiveRecordingAndLeaveWithIt() async {
         await MainActor.run {
             let model = Presentation()

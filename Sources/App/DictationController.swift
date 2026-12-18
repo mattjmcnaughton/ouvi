@@ -47,17 +47,21 @@ public final class DictationController {
     private var sent = ByteCount()
     /// When capture started, then when Stop ended the body: for `duration_ms`.
     private var mark: ContinuousClock.Instant?
+    private let cue: (Cue) -> Void
 
+    /// The moments a recording makes a sound: the microphone opening, and Stop.
+    public enum Cue: Equatable, Sendable { case start, stop }
 
     init(presentation: Presentation, makeRequest: @escaping () -> DictationRequest,
          permission: @escaping () async -> Bool,
          makeCapture: @escaping (@escaping @Sendable (Data) -> Void,
                                  @escaping (MicrophoneCapture.Event) -> Void) -> NativeCapture,
-         log: AppLog = .inert) {
+         cue: @escaping (Cue) -> Void = { _ in }, log: AppLog = .inert) {
         self.presentation = presentation
         self.makeRequest = makeRequest
         self.permission = permission
         self.makeCapture = makeCapture
+        self.cue = cue
         self.log = log
     }
 
@@ -71,29 +75,40 @@ public final class DictationController {
         let sent = ByteCount()
         self.sent = sent
         mark = nil
+        let pressed = ContinuousClock.now
         task = Task {
             do {
-                let admission = try await request.reserve()
-                guard presentation.requestID == id, !Task.isCancelled else { request.cancel(); return }
-                // The upload is open before any permission prompt; its outcome can arrive early.
-                outcome = Task { await finished(request, id: id, delivery: delivery) }
                 let allowed = await permission()
                 guard presentation.requestID == id, !Task.isCancelled else { request.cancel(); return }
                 guard allowed else { throw CaptureFailure.permission }
+                // The microphone opens before the helper answers, so words spoken as
+                // the key goes down are kept. They wait in the request, which sends
+                // nothing until the helper has checked these settings; a refusal or
+                // a cancel discards them.
                 let forward = request.sink
                 let capture = makeCapture({ data in sent.add(data.count); forward(data) }) { [weak self = self] event in
                     self?.received(event, id: id)
                 }
                 self.capture = capture
                 try capture.start()
+                mark = .now
+                presentation.listening(requestID: id)
+                cue(.start)
+                let admission = try await request.reserve()
+                guard presentation.requestID == id, !Task.isCancelled else {
+                    capture.stop(); request.cancel(); return
+                }
+                // The upload's outcome can arrive before Stop.
+                outcome = Task { await finished(request, id: id, delivery: delivery) }
                 guard presentation.admit(requestID: id, editorMode: admission.editorMode,
                                          modelID: admission.modelID,
                                          provider: admission.provider,
                                          endpointHost: request.settings?.speech.override.flatMap { URL(string: $0)?.host }) else {
                     capture.stop(); request.cancel(); return
                 }
-                mark = .now
-                log.record(.recordingStarted, AppLogFields(source: source.rawValue))
+                // `duration_ms`: from Record to the microphone being open.
+                log.record(.recordingStarted, AppLogFields(source: source.rawValue,
+                                                           durationMs: Self.milliseconds(from: pressed, to: mark)))
             } catch { fail(error, id: id) }
         }
     }
@@ -117,6 +132,7 @@ public final class DictationController {
         log.record(capped ? .recordingAutoStopped : .recordingStopped,
                    AppLogFields(durationMs: Self.milliseconds(since: mark), bytes: sent.value))
         mark = .now
+        cue(.stop)
         request.finish()
     }
 
@@ -221,8 +237,12 @@ public final class DictationController {
     }
 
     private static func milliseconds(since start: ContinuousClock.Instant?) -> Int? {
-        guard let start else { return nil }
-        let elapsed = ContinuousClock.now - start
+        milliseconds(from: start, to: .now)
+    }
+
+    private static func milliseconds(from start: ContinuousClock.Instant?, to end: ContinuousClock.Instant?) -> Int? {
+        guard let start, let end else { return nil }
+        let elapsed = end - start
         return Int(elapsed.components.seconds) * 1000 + Int(elapsed.components.attoseconds / 1_000_000_000_000_000)
     }
 }

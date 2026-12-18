@@ -1,5 +1,13 @@
 import XCTest
 
+/// Bytes a controlled request was handed, counted off the main thread.
+private final class Heard: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    func add(_ bytes: Int) { lock.lock(); count += bytes; lock.unlock() }
+    var value: Int { lock.lock(); defer { lock.unlock() }; return count }
+}
+
 @MainActor
 private final class ControlledRequest: DictationRequest {
     var settings: StoredSettings?
@@ -13,7 +21,8 @@ private final class ControlledRequest: DictationRequest {
     var canRetry = false
     var closed = false
     var onClose: (() -> Void)?
-    nonisolated let sink: @Sendable (Data) -> Void = { _ in }
+    nonisolated let heard = Heard()
+    nonisolated var sink: @Sendable (Data) -> Void { { [heard] in heard.add($0.count) } }
     func reserve() async throws -> Admission {
         try await withCheckedThrowingContinuation { admission = $0 }
     }
@@ -31,9 +40,10 @@ private final class ControlledRequest: DictationRequest {
 
 @MainActor
 private final class ControlledCapture: NativeCapture {
+    var started = false
     var stopped = false
     var streamed = true
-    func start() throws {}
+    func start() throws { started = true }
     func stop() -> Bool { stopped = true; return streamed }
 }
 
@@ -197,21 +207,68 @@ final class DictationTests: XCTestCase {
     }
 
     @MainActor
-    func testCancelDuringAdmissionNeverStartsCaptureAndLateResultNeverCopies() async throws {
+    func testTheMicrophoneOpensBeforeTheHelperAnswersAndKeepsTheFirstWords() async throws {
         let model = Presentation()
         let request = ControlledRequest()
-        var captures = 0
+        let capture = ControlledCapture()
+        var sink: (@Sendable (Data) -> Void)?
+        var cues: [DictationController.Cue] = []
         let controller = DictationController(presentation: model, makeRequest: { request },
-            permission: { true }, makeCapture: { _, _ in captures += 1; return ControlledCapture() })
+            permission: { true }, makeCapture: { forward, _ in sink = forward; return capture },
+            cue: { cues.append($0) })
         controller.record()
         try await wait { request.admission != nil }
-        XCTAssertNotNil(request.admission)
+        // The helper has not answered yet: capture and the clock already run.
+        XCTAssertTrue(capture.started)
+        XCTAssertEqual(model.stage, .awaitingAdmission)
+        let began = try XCTUnwrap(model.recordingStarted)
+        XCTAssertEqual(cues, [.start])
+        sink?(Data(count: 640))
+        request.admission?.resume(returning: Self.standard)
+        try await wait { model.stage == .recording }
+        sink?(Data(count: 320))
+        XCTAssertEqual(request.heard.value, 960, "audio from before admission is part of the recording")
+        XCTAssertEqual(model.recordingStarted, began)
+        controller.stop()
+        XCTAssertTrue(request.finished)
+        XCTAssertEqual(cues, [.start, .stop])
         controller.cancel()
+
+        // A helper that refuses these settings ends the capture it never admitted.
+        let refused = ControlledRequest()
+        let unused = ControlledCapture()
+        cues = []
+        let second = DictationController(presentation: model, makeRequest: { refused },
+            permission: { true }, makeCapture: { _, _ in unused }, cue: { cues.append($0) })
+        second.record()
+        try await wait { refused.admission != nil }
+        refused.admission?.resume(throwing: BackendFailure(code: "credential_unavailable"))
+        try await wait { model.stage != .awaitingAdmission }
+        XCTAssertEqual(model.stage, .issue(.externalKey))
+        XCTAssertTrue(unused.started)
+        XCTAssertTrue(unused.stopped)
+        XCTAssertFalse(refused.finished, "audio captured before a refusal is never sent")
+        XCTAssertTrue(refused.closed)
+        XCTAssertEqual(cues, [.start])
+    }
+
+    @MainActor
+    func testCancelDuringAdmissionStopsCaptureAndLateResultNeverCopies() async throws {
+        let model = Presentation()
+        let request = ControlledRequest()
+        let capture = ControlledCapture()
+        let controller = DictationController(presentation: model, makeRequest: { request },
+            permission: { true }, makeCapture: { _, _ in capture })
+        controller.record()
+        try await wait { request.admission != nil }
+        XCTAssertTrue(capture.started)
+        controller.cancel()
+        XCTAssertTrue(capture.stopped)
         let resumed = expectation(description: "Late admission processed and released")
         request.onClose = { resumed.fulfill() }
         request.admission?.resume(returning: Self.vim)
         await fulfillment(of: [resumed], timeout: 2)
-        XCTAssertEqual(captures, 0)
+        XCTAssertFalse(request.finished)
         XCTAssertTrue(request.closed)
         XCTAssertEqual(model.stage, .cancelled)
         XCTAssertNil(model.transcript)
@@ -391,10 +448,9 @@ final class DictationTests: XCTestCase {
         let controller = DictationController(presentation: model, makeRequest: { request },
             permission: { false }, makeCapture: { _, _ in captures += 1; return ControlledCapture() })
         controller.record()
-        try await wait { request.admission != nil }
-        request.admission?.resume(returning: Self.standard)
         try await wait { model.stage != .awaitingAdmission }
         XCTAssertEqual(model.stage, .issue(.microphonePermission))
+        XCTAssertNil(request.admission, "without the microphone the helper is never asked")
         XCTAssertTrue(request.closed)
         XCTAssertEqual(captures, 0)
         model.reset()

@@ -98,6 +98,13 @@ public final class Presentation: ObservableObject {
         return id
     }
 
+    /// The microphone is open for this request, before the helper has admitted
+    /// it: the surface shows Listening from here, and the clock starts.
+    public func listening(requestID: UUID, started: Date = Date()) {
+        guard self.requestID == requestID, stage == .awaitingAdmission else { return }
+        recordingStarted = started
+    }
+
     public func admit(requestID: UUID, editorMode: EditorMode, modelID: String,
                       provider: String, endpointHost: String? = nil, started: Date = Date()) -> Bool {
         guard self.requestID == requestID, stage == .awaitingAdmission else { return false }
@@ -106,7 +113,7 @@ public final class Presentation: ObservableObject {
         self.provider = provider
         self.endpointHost = endpointHost
         editorLabel = editorMode == .vim ? "Vim · Normal" : "Standard"
-        recordingStarted = started
+        recordingStarted = recordingStarted ?? started
         stage = .recording
         return true
     }

@@ -9,7 +9,7 @@ public enum AppEvent: String, CaseIterable, Sendable {
     case shortcutsRegistered = "shortcuts_registered"
     /// `stage`: `record`, `cancel` or `paste`.
     case shortcutRegistrationFailed = "shortcut_registration_failed"
-    /// `source`: `button` or `shortcut`.
+    /// `source`: `button` or `shortcut`; `duration_ms` from Record to the open microphone.
     case recordingStarted = "recording_started"
     /// `duration_ms` of capture, `bytes` of canonical PCM sent.
     case recordingStopped = "recording_stopped"
