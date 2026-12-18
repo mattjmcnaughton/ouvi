@@ -104,7 +104,7 @@ just install
 
 `just build` writes `.build/ouvi.app` and refuses to overwrite an existing build. Prefix it with `OUVI_VERSION=x.y.z` to stamp a version, or `DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer` to pick an Xcode. `just install` quits a running copy, moves the build to `~/Applications/ouvi.app`, and opens it; set `OUVI_INSTALL_DIR=/Applications` to install there instead, and use the same variable for the other recipes. Don't also install the cask, since both copies share one bundle ID. Because the build is signed ad hoc, macOS asks for microphone access again after each install.
 
-To update, run `git pull && just build && just install`. The replaced app is kept as `.build/ouvi.previous.app` until the next install. `just open` opens the app and `just logs` opens its log folder. `just uninstall` lists what it will delete and asks once, then turns off **Open at login**, quits ouvi, deletes the app, its builds, settings, logs, and saved keys, and resets microphone access.
+To update, run `git pull && just build && just install`. The replaced app is kept as `.build/ouvi.previous.app` until the next install. `just open` opens the app, `just logs` opens its log folder, and `just icon` rebuilds `Resources/AppIcon.icns` after you edit `AppIcon.svg`. `just uninstall` lists what it will delete and asks once, then turns off **Open at login**, quits ouvi, deletes the app, its builds, settings, logs, and saved keys, and resets microphone access.
 
 `just build` runs `bash bundle.sh`, which works without just. To run the loopback end-to-end test (it needs an unlocked Keychain):
 

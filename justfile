@@ -19,6 +19,22 @@ default:
 build:
     bash bundle.sh
 
+# Render Resources/AppIcon.icns from Resources/AppIcon.svg after editing the SVG (inspect and commit the result; bundle.sh only copies it)
+icon:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir "$work/AppIcon.iconset"
+    for size in 16 32 128 256 512; do
+        sips -s format png -z "$size" "$size" Resources/AppIcon.svg \
+            --out "$work/AppIcon.iconset/icon_${size}x${size}.png" > /dev/null
+        sips -s format png -z "$((size * 2))" "$((size * 2))" Resources/AppIcon.svg \
+            --out "$work/AppIcon.iconset/icon_${size}x${size}@2x.png" > /dev/null
+    done
+    iconutil -c icns "$work/AppIcon.iconset" -o Resources/AppIcon.icns
+    echo "Wrote Resources/AppIcon.icns"
+
 # Move the build to ~/Applications/ouvi.app (the previous one is kept in .build) and open it
 install: _quit
     #!/usr/bin/env bash

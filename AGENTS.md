@@ -67,6 +67,10 @@ build/test tool. Agreed starting set:
 - Build: `bash`, `xcrun swiftc`, `strip`, `plutil`, and `codesign`.
 - Local install: `just` runs the `justfile` recipes. It wraps `bundle.sh`
   and is never required to build; CI and releases call `bundle.sh` directly.
+- Icon: `just icon` renders `Resources/AppIcon.icns` from
+  `Resources/AppIcon.svg` with the system `sips` and `iconutil`. Run it only
+  after editing the SVG, then inspect and commit the result; `bundle.sh` copies
+  the committed file and never renders it.
 - Test: `python3` (stdlib only) for `Tests/smoke.py` and
   `Tests/fake_provider.py`, plus `otool` and `security` (for a throwaway
   unlocked Keychain in headless runs).
