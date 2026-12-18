@@ -205,7 +205,7 @@ def smoke(root, server):
         assert set(sent["fields"]) == {"model", "messages"} and sent["fields"]["model"] == "edit"
         system, user = sent["fields"]["messages"]
         assert system["role"] == "system" and "Ouvi" not in system["content"]
-        assert user == {"role": "user", "content": "um two"}
+        assert user == {"role": "user", "content": "<dictation>\num two\n</dictation>"}
         server.reply = {"status": 200, "json": {"text": "Speech."}}
         assert run(helper, "transcribe", wav) == b"Speech.\n"
         uploaded = server.requests[-1]
