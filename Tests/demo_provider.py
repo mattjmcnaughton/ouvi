@@ -2,8 +2,8 @@
 
 Speaks OpenAI's realtime transcription WebSocket on 127.0.0.1:PORT/v1, and
 streams TEXT back word by word while the app sends audio, then the whole
-TEXT when it commits. It never looks at the audio, so it proves the app's
-capture, helper, streaming and review path, not transcription quality.
+TEXT shortly after it commits. It never looks at the audio, so it proves the
+app's capture, helper, streaming and review path, not transcription quality.
 
     python3 Tests/demo_provider.py 8787 "Words to stream back."
     ouvi settings set <<< '{"provider": "custom", "base_url": "http://127.0.0.1:8787/v1", ...}'
@@ -58,6 +58,7 @@ class Realtime(BaseHTTPRequestHandler):
         words, sent, start = TEXT.split(" "), 0, time.monotonic()
         while (event := self.receive()) is not None:
             if event.get("type") == "input_audio_buffer.commit":
+                time.sleep(1.5)  # like a real provider finishing up, so the demo shows transcribing
                 self.send("conversation.item.input_audio_transcription.completed", transcript=TEXT)
                 return
             due = min(len(words), int((time.monotonic() - start) / 0.28))
