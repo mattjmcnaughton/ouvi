@@ -44,6 +44,8 @@ jobs:
           git rev-parse HEAD
       - name: Build bundle
         run: bash bundle.sh
+      - name: Run unit tests
+        run: bash Tests/unit.sh
       - name: Run loopback smoke test with throwaway Keychain
         run: |
           mkdir -p "$HOME/Library/Keychains"
