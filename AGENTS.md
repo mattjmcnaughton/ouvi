@@ -53,7 +53,13 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   call in that file and behind that setting; never press Return or read a
   field's value.
   `--synthetic-demo` enables synthetic demo controls; normal launch never falls
-  back to fake results.
+  back to fake results. `Setup.swift` and `SetupView.swift` are the first-run
+  pages in the popover (provider and key, microphone prompt and a live meter
+  that is never recorded, then practice); they show only while something is
+  missing and end on the first transcript, Finish or Skip.
+  `DictationController.record` opens the microphone before the helper has
+  checked the settings and sends nothing until it has; the start and stop
+  sounds (`play_sounds`, on by default) play through its injected `cue`.
 - `Sources/Shared/` compiles into both binaries (`Contract.swift`,
   `BatchAudio.swift`, `Preferences.swift`, `MicrophoneCapture.swift`,
   `Shortcut.swift`, `AppLog.swift`, `TranscriptStore.swift`).
@@ -69,7 +75,11 @@ Keep `OuviView` native: paint no custom backgrounds, gradients, shadows, or
 fixed color schemes; let macOS materials, Reduce Transparency, Increase
 Contrast, and the accent color govern appearance. Preserve the macOS 26 popover
 fixes in `Shell.swift` (`sizingOptions = .preferredContentSize` and reflecting
-stage changes one main-queue turn later via `receive(on:)`).
+stage changes one main-queue turn later via `receive(on:)`). The shortcut panel
+pins the surface to its top edge at the surface's own height and follows its
+frame changes; key-value observing `preferredContentSize` reports nothing on
+macOS 26 and later. The panel shows once the microphone is open, sets
+`animationBehavior = .none`, and fades itself.
 
 ## Dependency boundaries
 
@@ -141,7 +151,7 @@ app's module, so they import nothing from ouvi and reach internal types
 directly. They cover the review editor, shortcut parsing, dictation
 cancellation and late-result races (through controlled `DictationRequest` and
 `NativeCapture` substitutes), capture conversion, in-memory WAV/M4A batch
-encoding and format selection, presentation state,
+encoding and format selection, presentation state, first-run setup,
 preferences against a scripted helper, logs, the cleanup stage (cancellation,
 denial, and its log events), and the transcript store (what Copy saves, private
 modes, deleting only its own files, and editing in place). They need Xcode, not only the

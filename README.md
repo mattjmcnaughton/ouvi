@@ -32,13 +32,17 @@ ouvi isn't signed with an Apple Developer ID or notarized yet, so Gatekeeper blo
 xattr -dr com.apple.quarantine /Applications/ouvi.app
 ```
 
-You only do this once per install. macOS then asks for microphone access the first time you record. [Permissions](docs/PERMISSIONS.md) walks through each permission ouvi uses, why it needs it, and how to check or revoke it.
+You only do this once per install. [Permissions](docs/PERMISSIONS.md) walks through each permission ouvi uses, why it needs it, and how to check or revoke it.
 
 ## Set up
 
-1. Click the ouvi ring in the menu bar, then the gear.
-2. Under **Speech**, pick **OpenAI**, **OpenRouter**, or **Custom** and choose a model. Leave Endpoint blank for the preset or enter an API base URL like `https://us.api.openai.com/v1`. Custom requires an address and model.
-3. Click **Save**, then **Add…** to save a key in your login Keychain. Keys are optional for unauthenticated Custom servers. Changing the provider or address requires a key for that destination.
+The first time ouvi opens, its popover walks you through three short steps:
+
+1. **Provider.** Pick **OpenAI**, **OpenRouter**, or **Custom** and paste an API key. ouvi saves the key in your login Keychain. Custom takes an address and a model, and a key only if the server needs one.
+2. **Microphone.** Click **Allow Microphone** and answer the macOS prompt. A live meter then shows what ouvi hears. This check is never recorded or sent anywhere.
+3. **Try it.** Hold ⌃⌥Space in any app, say a sentence, and let go. Setup ends with your first transcript, or when you click **Skip**.
+
+If setup isn't finished, the Record shortcut opens it where you left off. To change the model, endpoint, or anything else later, click the gear: under **Speech**, leave Endpoint blank for the preset or enter an API base URL like `https://us.api.openai.com/v1`, click **Save**, then **Add…** to save a key. Changing the provider or address requires a key for that destination.
 
 | Provider | Models | Streaming |
 | --- | --- | --- |
@@ -58,7 +62,9 @@ You only do this once per install. macOS then asks for microphone access the fir
 | Copy all (in review) | ⌘⇧C |
 | Dismiss (in review) | ⌘⇧D |
 
-You can change these in Settings › Shortcuts. The review box is editable, with an optional Vim mode, and copying is always an explicit click or shortcut.
+The microphone opens the moment you press Record, before ouvi has finished checking your settings, so your first words are kept; nothing is sent until that check passes. A short system sound marks the start and the stop. Turn it off with **Play sounds when recording starts and stops** in Settings › General.
+
+You can change the shortcuts in Settings › Shortcuts. The review box is editable, with an optional Vim mode, and copying is always an explicit click or shortcut.
 
 **Dictating into apps is off by default.** Turn on **Dictate into apps** in Settings › Shortcuts to get a second shortcut that puts the transcript straight into the text field you were typing in. It needs Accessibility permission, which ouvi asks for only then. ouvi remembers the field that had focus when you pressed the shortcut. If that field still has focus when the text is ready, ouvi pastes with ⌘V and puts your clipboard back. With streaming on and an OpenAI-style provider, it types your words as they arrive instead. If focus moved, a password field is active, or no text field had focus, nothing goes into the app and the transcript opens for review with the reason. ouvi never presses Return.
 
