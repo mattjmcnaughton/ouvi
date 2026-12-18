@@ -1,6 +1,6 @@
 # ouvi
 
-ouvi is a small menu bar dictation app for Apple silicon Macs. Click the mic in the menu bar (or hold ⌃⌥Space from any app), talk, and stop. Your words come back as editable text that you copy with one click. It sends audio to the speech-to-text provider you choose, either when you stop or live as you speak, and never saves recordings.
+ouvi is a small menu bar dictation app for Apple silicon Macs. Click the ouvi ring in the menu bar (or hold ⌃⌥Space from any app), talk, and stop. Your words come back as editable text that you copy with one click. It sends audio to the speech-to-text provider you choose, either when you stop or live as you speak, and never saves recordings.
 
 ![ouvi recording, streaming a live preview, transcribing, and copying the transcript on macOS 27 (left) and macOS 15 (right), with the menu bar ring turning red while recording and pulsing while transcribing](docs/media/demo.gif)
 
@@ -36,7 +36,7 @@ You only do this once per install. macOS then asks for microphone access the fir
 
 ## Set up
 
-1. Click the mic in the menu bar, then the gear.
+1. Click the ouvi ring in the menu bar, then the gear.
 2. Under **Provider**, pick **OpenAI**, **OpenRouter**, or **Custom** (any OpenAI-compatible `/v1` URL), choose a model, and add your API key. Keys live in your login Keychain.
 3. Click **Save**.
 
