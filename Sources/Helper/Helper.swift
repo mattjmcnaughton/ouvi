@@ -68,7 +68,7 @@ enum Helper {
         case ["uninstall", "--yes"]: try store.uninstall()
         case ["--help"], []:
             print("""
-            ouvi transcribe FILE.wav  (uploads to the saved external provider)
+            ouvi transcribe FILE.wav  (uploads to the saved Speech provider)
             ouvi settings show | settings set [--replace]  (JSON on stdin)
             ouvi postprocess  (transcript on stdin; requires Cleanup enabled)
             ouvi key set|remove openai|openrouter|custom [--cleanup]  (key on stdin)
