@@ -104,6 +104,24 @@ Both start **off**. You can use either without the other.
 - **Instructions** in the same tab say what the model is told. **Default** uses ouvi's built-in guidance ([`post-processing-instructions.md`](Resources/post-processing-instructions.md)): Markdown lists when you dictate a list, punctuation, digits, filler removal, and never answering or carrying out what you dictate. **Amend** adds your own file after it, and yours wins where they conflict. **Replace** sends only your file, which **Edit file…** starts as a copy of the default. Your file is `~/.config/ouvi/post-processing-instructions.md` (or under `$XDG_CONFIG_HOME`), at most 16 KB, and must be writable only by you. If Replace finds it missing or blank, or it is too large, ouvi shows the original transcript and sends nothing. Its text goes to the post-processing provider with each transcript.
 - In **Settings › General**, enable **Save transcripts to disk**. Each successful Copy or Cut in review saves exactly what you copied, including edits or just the selection. Dismissing without copying saves nothing. **Browse transcripts…** works even with saving off. Read, copy, reveal in Finder or delete individual files, or confirm **Delete all** for the listed files. Copying the same text twice in a row, or copying from history, doesn't create another file. To fix a transcript in your editor, run `ouvi transcripts edit` (see [Command line](#command-line)); the Transcripts page shows the new text the next time you open it.
 
+### Modes: different writing for different apps
+
+A mode tells post-processing what you're writing, so the same words come out as a chat message in one app and a commit message in another. Modes need post-processing on.
+
+| Mode | What you get |
+| --- | --- |
+| Default | A clean prompt for a coding agent, as **Instructions** sets it |
+| Message | A chat message in your own tone: plain text, no Markdown, named emoji written as emoji |
+| Email | Greeting, paragraphs and sign-off laid out as you said them |
+| Commit | A Git commit message: a short subject line, then a body; `fix(parser): …` when you say a Conventional Commits type |
+| Verbatim | The transcript as it arrives. Nothing is sent to post-processing |
+
+- **Pick a mode** in the popover's **Mode** menu. The Record button uses it, and so does a shortcut in any app without a rule.
+- **Give an app its own mode** in **Settings › Post-processing › Modes…**: open the app, choose it from a mode's **Apps** menu, then **Save**. A shortcut pressed in that app uses its mode. The pill and the panel name the mode while you record, and the review note names it afterwards.
+- **Write your own.** Type a name and click **Create…**, or run `ouvi modes edit standup`. A mode is one Markdown file in `~/.config/ouvi/modes/`, started from ouvi's default instructions. **Edit a copy…** on a built-in mode starts from its text ([`Resources/modes`](Resources/modes)), and your copy then replaces it. Each file follows the same rules as the instructions file: at most 16 KB, writable only by you. If a mode's file is missing, blank or too large, you get the original transcript and nothing is sent.
+
+ouvi learns which app you're in from the app's identifier, which macOS gives any app without a permission. It never reads the app's windows or text to choose a mode, and it never sends the app's name anywhere. A mode is fixed when the recording starts.
+
 ### Optional usage log and cost estimates
 
 Both start **off**, separately, in **Settings › General**.
@@ -115,7 +133,7 @@ Both start **off**, separately, in **Settings › General**.
 
 ## Privacy
 
-- Audio goes only to Speech. Post-processing sends the finished transcript text and its instructions, including your own file in Amend or Replace, never audio, to its configured provider. Two services may see the content under separate retention policies. Cancel stops delivery to review but can't recall data already sent. Connections use HTTPS (plain HTTP only on loopback). There is no telemetry, automatic retry, redirect or fallback to another provider.
+- Audio goes only to Speech. Post-processing sends the finished transcript text and its instructions, including your own file in Amend or Replace or the file of the mode in use, never audio, to its configured provider. Two services may see the content under separate retention policies. Cancel stops delivery to review but can't recall data already sent. Connections use HTTPS (plain HTTP only on loopback). There is no telemetry, automatic retry, redirect or fallback to another provider.
 - History is plain text, one dated `.txt` file (`0600`) in a private folder (`0700`). The default is `$XDG_STATE_HOME/ouvi/transcripts` or `~/.local/state/ouvi/transcripts`, outside iCloud Drive by default. **Change…** uses `ouvi-transcripts` inside the folder you pick, without changing the parent's permissions or moving past files. Choose a local folder to avoid sync. Spotlight may index files and Time Machine may back them up. Disabling history doesn't delete files or backups. There is no automatic expiry.
 - Review and history mark copies for this Mac only. Local clipboard managers and destination apps can still retain or transmit the text.
 - If a batch upload fails, ouvi keeps that recording in memory. **Try again** resends it with the original settings, which must still match. The provider may have received the first attempt. Success, Dismiss, Cancel, or quitting releases the recording. Streaming keeps no replay copy, so record again if it fails.
@@ -134,14 +152,19 @@ The cask also links the helper as `ouvi`:
 
 ```sh
 ouvi transcribe meeting.wav       # speech only, no post-processing or history
-ouvi postprocess < draft.txt      # send text only, requires post-processing on
+ouvi postprocess < draft.txt      # send text only, requires post-processing on; --mode ID picks a mode
 ouvi settings show                # print settings as JSON
 ouvi key set openai < key.txt     # store a key from stdin
 ouvi key set openrouter --post-processing < key.txt  # the saved Post-processing address
 ouvi key none custom              # the saved Custom address takes no key
 ouvi instructions mode amend       # default, amend or replace
 ouvi instructions edit             # open your instructions in $VISUAL, $EDITOR or vi
-ouvi instructions show             # print exactly what post-processing sends
+ouvi instructions show             # print exactly what the Default mode sends
+ouvi modes                         # every mode, the selected one, and each app's
+ouvi modes show message            # print exactly what a mode sends
+ouvi modes edit standup            # create or edit a mode in $VISUAL, $EDITOR or vi
+ouvi modes use message             # select the mode for the Record button and apps without a rule
+ouvi modes app com.tinyspeck.slackmacgap message   # or none, to remove the rule
 ouvi transcripts list              # saved transcripts, newest first, numbered
 ouvi transcripts edit 2            # open number 2 in $VISUAL, $EDITOR or vi
 ouvi transcripts show 2            # print number 2

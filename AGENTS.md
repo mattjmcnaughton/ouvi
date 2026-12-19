@@ -27,7 +27,7 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   address keeps the original item, and each override gets its own item under
   `com.mattjmcnaughton.ouvi.api-key.<provider>:<profile>`), and the
   `transcribe`, `postprocess`, `settings`, `key`, `transcripts`, `instructions`,
-  `usage`, `update`, and `uninstall --yes` commands. `update check` and `update install`
+  `modes`, `usage`, `update`, and `uninstall --yes` commands. `update check` and `update install`
   (`Sources/Helper/Update.swift`) are the only update path, and only through
   Homebrew: a copy counts as cask-installed only when `<prefix>/bin/ouvi`
   (`/opt/homebrew` or `/usr/local`) links to this helper; any other copy
@@ -42,7 +42,21 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   `Resources/post-processing-instructions.md` (copied into
   `Contents/Resources` by `bundle.sh`) and the user's file of the same name
   beside `config.json`, per the `post_processing_instructions` mode
-  (`default`, `amend` or `replace`). A missing or unreadable key fails closed with
+  (`default`, `amend` or `replace`). Modes (`Sources/Shared/Modes.swift`) choose
+  what post-processing is told per dictation: `default` is that Instructions
+  setting, `verbatim` skips post-processing, and any other mode is one
+  Markdown file, the user's `modes/<id>.md` beside `config.json` or else the
+  shipped `Resources/modes/<id>.md` (`message`, `email`, `commit`; copied into
+  `Contents/Resources/modes` by `bundle.sh`). The `mode` setting is the
+  selected mode and `mode_apps` is a list of `{app, mode}` rules by bundle
+  identifier (a list, because the settings file's snake-case key strategy
+  would rewrite dictionary keys). The shell passes the frontmost app's bundle
+  identifier (`NSWorkspace`, no permission) to `DictationController.record`,
+  which fixes the mode when the request starts and hands it to
+  `postprocess --checked --mode ID`; `ouvi modes` lists, shows, edits and
+  chooses them. A mode file is read as privately as the instructions file,
+  and a problem with the user's copy fails with `mode_missing` rather than
+  sending the shipped text. A missing or unreadable key fails closed with
   `credential_unavailable`; only a Custom address with no key saved at all may
   send a request without one.
 - `Sources/App/` and `Sources/MenuBar/` build `Contents/MacOS/ouvi`: the menu
@@ -116,7 +130,10 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   the helper, then the shell starts a `/bin/sh` waiter that opens the app
   again once this process has quit.
   `--synthetic-demo` enables synthetic demo controls; normal launch never falls
-  back to fake results. `Setup.swift` and `SetupView.swift` are the first-run
+  back to fake results. `ModesView.swift` is the ready page's Mode menu (`ModePicker`, which
+  saves the selected mode at once) and Settings › Post-processing › Modes…
+  (`ModesView`), whose selection and per-app rules belong to the Settings
+  draft while its mode files change at once. `Setup.swift` and `SetupView.swift` are the first-run
   pages in the popover (provider and key, microphone prompt and a live meter
   that is never recorded, then practice); they show only while something is
   missing and end on the first transcript, Finish or Skip.
@@ -232,7 +249,9 @@ cancellation and late-result races (through controlled `DictationRequest` and
 `NativeCapture` substitutes), capture conversion, in-memory WAV/M4A batch
 encoding and format selection, presentation state, first-run setup,
 preferences against a scripted helper, every Settings tab fitting the popover, logs, usage records, rotation and cost math, the post-processing stage (cancellation,
-denial, and its log events), the transcript store (what Copy saves, private
+denial, and its log events), modes (IDs, the list, the user's file winning over
+the shipped one without ever falling back to it, per-app rules, and a
+dictation keeping the mode it started in), the transcript store (what Copy saves, private
 modes, deleting only its own files, and editing in place), the recording
 indicator (what it says per stage, where it is placed, and which shortcut uses
 it), and the updater (version comparison, and what each `update check` and
@@ -248,7 +267,9 @@ save/read/remove and base-URL binding, loopback HTTP upload
 Custom and M4A for OpenAI/OpenRouter), loopback WebSocket
 streaming, cancellation and mid-recording settings-change guards, error codes
 without leaking provider bodies, endpoint overrides with a key per address,
-`postprocess` against the fake provider's chat route, opt-in usage records
+`postprocess` against the fake provider's chat route, `modes` (what each mode
+sends, editing a copy with a `$VISUAL`, the selected mode and per-app rules,
+and Verbatim sending nothing), opt-in usage records
 for upload, streaming and post-processing with `ouvi usage`, `price` and
 `clear`, `transcripts list`,
 `show` and `edit` with a rename-saving `$VISUAL`, and `uninstall --yes`
