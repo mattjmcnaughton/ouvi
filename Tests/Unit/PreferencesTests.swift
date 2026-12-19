@@ -52,13 +52,16 @@ final class PreferencesTests: XCTestCase {
                                                      "cleanup_model", "post_processing_instructions", "save_transcripts", "transcripts_dir", "paste_shortcut",
                                                      "play_sounds", "track_usage", "show_costs",
                                                      "indicator_style", "indicator_position", "indicator_for_record",
-                                                     "ovo_style", "theme", "check_for_updates"])
+                                                     "indicator_offset", "ovo_style", "ovo_size", "theme",
+                                                     "check_for_updates"])
         XCTAssertEqual(object?["play_sounds"] as? Bool, true, "sounds are on unless turned off")
         XCTAssertEqual(object?["track_usage"] as? Bool, false, "the usage log is opt-in")
         XCTAssertEqual(object?["show_costs"] as? Bool, false, "costs are opt-in")
         XCTAssertEqual(object?["indicator_style"] as? String, "pill")
         XCTAssertEqual(object?["indicator_position"] as? String, "top", "under the menu bar unless moved")
         XCTAssertEqual(object?["ovo_style"] as? String, "classic")
+        XCTAssertTrue(object?["indicator_offset"] is NSNull, "no custom spot until Ovo is dropped")
+        XCTAssertEqual(object?["ovo_size"] as? String, "medium", "the original size")
         XCTAssertEqual(object?["theme"] as? String, "classic")
         XCTAssertEqual(object?["check_for_updates"] as? Bool, false, "update checks are opt-in")
         XCTAssertEqual(object?["indicator_for_record"] as? Bool, false, "the record shortcut keeps the panel unless chosen")

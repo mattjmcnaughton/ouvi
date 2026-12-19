@@ -94,9 +94,17 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   menu bar or
   at a side or corner of the screen (`indicator_position`: `top`,
   `top_left`, `top_right`, `left`, `right`, `bottom_left`, `bottom`,
-  `bottom_right`). `MenuBar/IndicatorPanel.swift` is its clear window, which
-  never becomes key: click-through for the pill and orb, while a click on
-  Ovo moves the request into the full panel. The `indicator_style` (`pill`,
+  `bottom_right`), or for a mascot where it was last dragged (`custom`, with
+  `indicator_offset` holding fractions of the visible screen so it stays on
+  any display and at any size; the pill and orb treat `custom` as `top`).
+  `ovo_size` (`small`, `medium`, `large`) scales every mascot.
+  `MenuBar/IndicatorPanel.swift` is its clear window, which
+  never becomes key: click-through for the pill and orb, while a press on
+  Ovo that moves under 3 points is a click that moves the request into the
+  full panel, and a longer one drags the window. The shell keeps a dropped
+  spot in memory and saves it only once no request is active or retryable,
+  since every helper run checks the settings fingerprint it started with.
+  The `indicator_style` (`pill`,
   `orb`, `ovo`, `panel`, `off`) and `indicator_for_record` settings choose
   it; the record shortcut keeps the panel unless `indicator_for_record` is
   on. The indicator uses no Accessibility: review and issues always open

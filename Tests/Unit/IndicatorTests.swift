@@ -214,7 +214,7 @@ final class IndicatorTests: XCTestCase {
         XCTAssertEqual(top.alignment, .top)
 
         let corner = place(.bottomRight, .ovo)
-        XCTAssertEqual(corner.frame.size, IndicatorPlacement.ovoCanvas, "Ovo's window is only its square")
+        XCTAssertEqual(corner.frame.size, IndicatorPlacement.ovoCanvas(.medium), "Ovo's window is only its square")
         XCTAssertEqual(corner.frame.maxX - margin, 1440 - gap)
         XCTAssertEqual(corner.frame.minY + margin, 0 + gap)
         XCTAssertEqual(corner.alignment, .bottomTrailing)
@@ -230,6 +230,63 @@ final class IndicatorTests: XCTestCase {
                 XCTAssertTrue(visible.insetBy(dx: gap, dy: gap).contains(window), "\(position) \(style) stays on screen")
             }
         }
+    }
+
+    func testADroppedOvoStaysWhereItWasDroppedAndOnScreen() {
+        let margin = IndicatorPlacement.margin
+        // A 1440×900 display with a 25-point menu bar and a 70-point Dock on the left.
+        let visible = CGRect(x: 70, y: 0, width: 1370, height: 875)
+        let canvas = IndicatorPlacement.ovoCanvas(.medium)
+        // Dropped 300 points from the Dock and 200 from the bottom.
+        let origin = CGPoint(x: 70 + 300 - margin, y: 200 - margin)
+        let offset = IndicatorPlacement.offset(dropped: origin, canvas: canvas, visible: visible)
+        XCTAssertEqual(offset.x, 300 / (1370 - 52), accuracy: 1e-9, "a fraction of the room beside the Dock")
+        XCTAssertEqual(offset.y, 200 / (875 - 52), accuracy: 1e-9)
+        let back = IndicatorPlacement.at(.custom, canvas: canvas, visible: visible, offset: offset)
+        XCTAssertEqual(back.frame.origin.x, origin.x, accuracy: 1e-9)
+        XCTAssertEqual(back.frame.origin.y, origin.y, accuracy: 1e-9)
+
+        // Hanging off the top right is pulled back flush with those edges.
+        let off = IndicatorPlacement.offset(dropped: CGPoint(x: 1500, y: 880), canvas: canvas, visible: visible)
+        XCTAssertEqual(off, IndicatorOffset(x: 1, y: 1))
+        let corner = IndicatorPlacement.custom(off, canvas: canvas, visible: visible).frame.insetBy(dx: margin, dy: margin)
+        XCTAssertEqual(corner.maxX, visible.maxX)
+        XCTAssertEqual(corner.maxY, visible.maxY, "under the menu bar, not behind it")
+
+        // The same spot at every size and on a smaller display keeps Ovo
+        // whole on that screen, at the same share of the way across.
+        let small = CGRect(x: 0, y: 80, width: 1024, height: 663)
+        for size in OvoSize.allCases {
+            for screen in [visible, small] {
+                for spot in [offset, off, IndicatorOffset(x: 0, y: 0)] {
+                    let canvas = IndicatorPlacement.ovoCanvas(size)
+                    let ovo = IndicatorPlacement.at(.custom, canvas: canvas, visible: screen, offset: spot)
+                        .frame.insetBy(dx: margin, dy: margin)
+                    XCTAssertEqual(ovo.width, size.points)
+                    XCTAssertTrue(screen.contains(ovo), "\(size) at \(spot) stays on \(screen)")
+                    XCTAssertEqual((ovo.minX - screen.minX) / (screen.width - ovo.width), spot.x, accuracy: 1e-9)
+                }
+            }
+        }
+        XCTAssertLessThan(OvoSize.small.points, OvoSize.medium.points)
+        XCTAssertEqual(OvoSize.medium.points, 52, "medium is the original size")
+        XCTAssertLessThan(OvoSize.medium.points, OvoSize.large.points)
+
+        // Custom without a spot yet, as for the pill and the orb, sits under the menu bar.
+        XCTAssertEqual(IndicatorPlacement.at(.custom, canvas: IndicatorPlacement.canvas, visible: visible),
+                       IndicatorPlacement.at(.top, canvas: IndicatorPlacement.canvas, visible: visible))
+    }
+
+    func testSavingSettingsKeepsTheDroppedSpotAndTheSize() throws {
+        var stored = StoredSettings(modelId: nil)
+        stored.indicatorStyle = "ovo"
+        stored.indicatorPosition = "custom"
+        stored.indicatorOffset = IndicatorOffset(x: 0.8, y: 0.1)
+        stored.ovoSize = "small"
+        let saved = SettingsView.Draft(stored).stored
+        XCTAssertEqual(saved.indicatorOffset, stored.indicatorOffset, "Settings never moves Ovo")
+        XCTAssertEqual(saved.indicatorPosition, "custom")
+        XCTAssertEqual(saved.ovoScale, .small)
     }
 
     func testDeliveredIsShownOnceAndKeepsNothingOfTheTranscript() {

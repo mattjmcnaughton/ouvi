@@ -141,10 +141,15 @@ struct IndicatorView: View {
     var started: Date?
     /// A fixed time for previews; nil follows the clock.
     var clock: Date?
-    /// Opens the full panel when Ovo is clicked; nil in previews.
+    /// Opens the full panel, for VoiceOver's press on Ovo; nil in previews.
     var expand: (() -> Void)?
+    /// A pointer press on Ovo, each time it moves and once more when it ends
+    /// (`true`): a short one is a click, a longer one drags (`IndicatorPanel`).
+    var press: ((_ ended: Bool) -> Void)?
     /// Which egg Ovo draws.
     var ovo = OvoStyle.classic
+    /// How big Ovo draws.
+    var size = OvoSize.medium
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -152,14 +157,16 @@ struct IndicatorView: View {
         if style == .ovo {
             // Drawn without a surface: the egg is the indicator. Under Reduce
             // Motion each stage fades in as one still pose.
-            let ovo = OvoGlyph(glyph: content.glyph, levels: levels, style: ovo).frame(width: OvoGlyph.size, height: OvoGlyph.size)
+            let ovo = OvoGlyph(glyph: content.glyph, levels: levels, style: ovo).frame(width: size.points, height: size.points)
                 .id(reduceMotion ? content.glyph : nil).transition(.opacity)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(content.spoken)
-            if let expand {
-                // Only the egg takes the click; its window lets the rest through.
-                ovo.contentShape(Ellipse().inset(by: OvoGlyph.size * 0.1))
-                    .onTapGesture(perform: expand)
+            if let expand, let press {
+                // Only the egg takes the click or the drag; its window lets the rest through.
+                ovo.contentShape(Ellipse().inset(by: size.points * 0.1))
+                    .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                        .onChanged { _ in press(false) }
+                        .onEnded { _ in press(true) })
                     .pointerStyle(.link)
                     .accessibilityAddTraits(.isButton)
                     .accessibilityHint("Opens the full panel")
@@ -260,6 +267,7 @@ private struct BehindWindowMaterial: NSViewRepresentable {
 final class IndicatorModel: ObservableObject {
     @Published var style = IndicatorStyle.pill
     @Published var ovo = OvoStyle.classic
+    @Published var size = OvoSize.medium
     @Published var theme = AppTheme.classic
     /// Where the indicator sits inside its clear window.
     @Published var alignment = Alignment.top
@@ -274,6 +282,8 @@ struct IndicatorHost: View {
     @ObservedObject var model: IndicatorModel
     /// Opens the full panel for the same request, when Ovo is clicked.
     let expand: () -> Void
+    /// Clicks or drags Ovo (`IndicatorView.press`).
+    let press: (_ ended: Bool) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The last stage the indicator had words for, kept while it fades out.
     @State private var last: IndicatorContent?
@@ -285,7 +295,8 @@ struct IndicatorHost: View {
             Color.clear
             if model.shown, let content = current ?? last {
                 IndicatorView(style: model.style, content: content, levels: presentation.levels,
-                              started: presentation.recordingStarted, expand: expand, ovo: model.ovo)
+                              started: presentation.recordingStarted, expand: expand, press: press,
+                              ovo: model.ovo, size: model.size)
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.8).combined(with: .opacity))
             }
         }
@@ -300,6 +311,7 @@ struct IndicatorHost: View {
 
 extension StoredSettings {
     var ovoEgg: OvoStyle { OvoStyle(rawValue: ovoStyle) ?? .classic }
+    var ovoScale: OvoSize { OvoSize(rawValue: ovoSize) ?? .medium }
 
     /// What a shortcut dictation shows while it works. The record shortcut
     /// keeps the full panel unless the indicator was chosen for it too.
