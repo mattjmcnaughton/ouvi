@@ -61,7 +61,10 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   recording indicator a shortcut dictation may show instead of the panel: a
   pill or an orb built on the menu bar ring (`RingGlyph`, `RingBars`), or
   Ovo, an egg mascot (`OvoGlyph.swift`: SwiftUI shapes posed by `OvoPose`,
-  which holds every part still under Reduce Motion), under the menu bar or
+  which holds every part still under Reduce Motion) or another mascot chosen
+  by `ovo_style` (the eggs in `EggStyles.swift` and the raccoon, ghost, owl,
+  bunny, yeti and hippo in `Mascots.swift`, all posed by `EggPose`), under the
+  menu bar or
   at a side or corner of the screen (`indicator_position`: `top`,
   `top_left`, `top_right`, `left`, `right`, `bottom_left`, `bottom`,
   `bottom_right`). `MenuBar/IndicatorPanel.swift` is its clear window, which
@@ -98,7 +101,7 @@ Keep `OuviView` native: paint no custom backgrounds, gradients behind content,
 shadows, or fixed light or dark schemes; let macOS materials, Reduce
 Transparency, Increase Contrast, light and dark mode govern appearance. The
 user's color scheme (the `theme` setting: `classic`, the default, `monochrome`,
-`system` for the Mac's accent color, `lagoon` and `yolk`) is the one exception
+`system` for the Mac's accent color, `lagoon`, `yolk` and `holiday`) is the one exception
 to the system accent: it chooses the app's own colors (primary buttons and
 their label, control tint, the voice spectrum, the recording and done marks,
 warnings, and the menu bar ring's recording fill) from system colors, plus
