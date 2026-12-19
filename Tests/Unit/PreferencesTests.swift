@@ -49,12 +49,13 @@ final class PreferencesTests: XCTestCase {
                                                      "copy_shortcut", "dismiss_shortcut", "transcription_mode",
                                                      "provider", "base_url", "external_model", "send_vocabulary",
                                                      "use_streaming", "postprocess", "cleanup_provider", "cleanup_base_url",
-                                                     "cleanup_model", "post_processing_instructions", "save_transcripts", "transcripts_dir", "paste_shortcut",
+                                                     "cleanup_model", "post_processing_instructions", "mode", "mode_apps", "save_transcripts", "transcripts_dir", "paste_shortcut",
                                                      "play_sounds", "track_usage", "show_costs",
                                                      "indicator_style", "indicator_position", "indicator_for_record",
                                                      "indicator_offset", "ovo_style", "ovo_size", "theme",
                                                      "check_for_updates"])
         XCTAssertEqual(object?["play_sounds"] as? Bool, true, "sounds are on unless turned off")
+        XCTAssertEqual(object?["mode"] as? String, "default", "no mode is chosen until the user chooses one")
         XCTAssertEqual(object?["track_usage"] as? Bool, false, "the usage log is opt-in")
         XCTAssertEqual(object?["show_costs"] as? Bool, false, "costs are opt-in")
         XCTAssertEqual(object?["indicator_style"] as? String, "pill")
@@ -314,7 +315,7 @@ final class PreferencesTests: XCTestCase {
     func testEverySettingsTabFitsTheSurface() async throws {
         _ = NSApplication.shared
         let helper = ScriptedHelper()
-        helper.shown = #"{"path":"/Users/someone/.config/ouvi/config.json","exists":true,"settings":{"editor_mode":"standard","network_isolation":"required","vocabulary":[],"transcription_mode":"external","provider":"custom","base_url":"https://transcription.internal.example-corporation.com/api/openai-compatible/v1/very/long/path","external_model":"whisper-large-v3-turbo","postprocess":true,"cleanup_provider":"custom","cleanup_base_url":"https://postprocessing.internal.example-corporation.com/api/openai-compatible/v1","cleanup_model":"some-extremely-long-model-identifier-for-cleanup","paste_shortcut":"ctrl+option+shift+space","save_transcripts":true,"track_usage":true,"show_costs":true,"indicator_style":"ovo","indicator_for_record":true,"ovo_style":"headphones","theme":"holiday"},"logs_dir":"/Users/someone/.local/state/ouvi/logs","api_keys":{"custom":false}}"#
+        helper.shown = #"{"path":"/Users/someone/.config/ouvi/config.json","exists":true,"settings":{"editor_mode":"standard","network_isolation":"required","vocabulary":[],"transcription_mode":"external","provider":"custom","base_url":"https://transcription.internal.example-corporation.com/api/openai-compatible/v1/very/long/path","external_model":"whisper-large-v3-turbo","postprocess":true,"cleanup_provider":"custom","cleanup_base_url":"https://postprocessing.internal.example-corporation.com/api/openai-compatible/v1","cleanup_model":"some-extremely-long-model-identifier-for-cleanup","mode":"a-mode-with-quite-a-long-name-here","mode_apps":[{"app":"com.tinyspeck.slackmacgap","mode":"message"},{"app":"com.apple.mail","mode":"email"}],"paste_shortcut":"ctrl+option+shift+space","save_transcripts":true,"track_usage":true,"show_costs":true,"indicator_style":"ovo","indicator_for_record":true,"ovo_style":"headphones","theme":"holiday"},"logs_dir":"/Users/someone/.local/state/ouvi/logs","api_keys":{"custom":false}}"#
         let preferences = Preferences(run: helper.run)
         preferences.openSettings()
         await settle { preferences.settings != nil }

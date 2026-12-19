@@ -14,19 +14,22 @@ struct IndicatorContent: Equatable {
     let label: String?
     /// Where the text is going, while recording.
     let detail: String?
+    /// The request's mode by name, while recording and when modes are in use.
+    let mode: String?
     /// The whole state in words, for VoiceOver.
     let spoken: String
 
     /// `listening`: the microphone is already open, which it is before the
     /// helper admits the request. The indicator says Recording from then.
-    init?(stage: DemoStage, destination: String?, listening: Bool = false) {
+    init?(stage: DemoStage, destination: String?, listening: Bool = false, mode: String? = nil) {
         switch stage {
         case .ready, .fallback, .issue: return nil
         case .awaitingAdmission where !listening:
             (glyph, label, detail, spoken) = (.starting, "Starting…", nil, "Preparing to record")
         case .awaitingAdmission, .recording:
             let going = destination.map { "into \($0)" } ?? "for review"
-            (glyph, label, detail, spoken) = (.recording, nil, going, "Recording \(going)")
+            (glyph, label, detail, spoken) = (.recording, nil, going,
+                                              "Recording \(going)" + (mode.map { ", \($0) mode" } ?? ""))
         case .transcribing:
             (glyph, label, detail, spoken) = (.working, "Transcribing…", nil, "Transcribing")
         case .cleaning:
@@ -40,6 +43,7 @@ struct IndicatorContent: Equatable {
         case .noSpeech:
             (glyph, label, detail, spoken) = (.symbol("waveform.slash"), "No speech detected", nil, "No speech detected")
         }
+        self.mode = glyph == .recording ? mode : nil
     }
 }
 
@@ -190,7 +194,11 @@ struct IndicatorView: View {
                 }
                 if let label = content.label { Text(label).transition(.opacity) }
                 if let detail = content.detail {
-                    Text(detail).foregroundStyle(.secondary).truncationMode(.middle).layoutPriority(-1)
+                    // A long app name is cut short before the mode is.
+                    HStack(spacing: 4) {
+                        Text(detail).truncationMode(.middle).layoutPriority(-1)
+                        if let mode = content.mode { Text("· \(mode)").fixedSize() }
+                    }.foregroundStyle(.secondary)
                 }
             }
         }
@@ -290,7 +298,7 @@ struct IndicatorHost: View {
 
     var body: some View {
         let current = IndicatorContent(stage: presentation.stage, destination: presentation.destination,
-                                       listening: presentation.recordingStarted != nil)
+                                       listening: presentation.recordingStarted != nil, mode: presentation.mode)
         ZStack(alignment: model.alignment) {
             Color.clear
             if model.shown, let content = current ?? last {

@@ -31,17 +31,25 @@ enum Helper {
             guard settings.provider == "openrouter", try input(limit: 32) == settings.fingerprint(),
                   let key = try store.credential(settings.speech).read() else { throw Failure("configuration") }
             for model in try await streamingModels(settings, key: key) { print(model) }
-        case ["postprocess"], ["postprocess", "--checked"]:
+        case _ where args.first == "postprocess":
+            // `--checked` (the app's) then `--mode ID`; without a mode, the selected one.
+            var options = args.dropFirst()
+            let checked = options.first == "--checked"
+            if checked { options = options.dropFirst() }
+            let named = options.count == 2 && options.first == "--mode" ? options.last : nil
+            guard options.isEmpty || named != nil else { throw Failure("invalid_command") }
             guard let settings = try? store.load(), settings.postprocess else { throw Failure("configuration") }
-            let checked = args.count == 2
             if checked, try FileHandle.standardInput.readData(ofLength: 32) != settings.fingerprint() {
                 throw Failure("configuration")
             }
             guard let text = String(data: try input(limit: 65536), encoding: .utf8), !text.allSatisfy(\.isWhitespace)
             else { throw Failure("invalid_transcript") }
-            let result = try await postprocess(text, instructions: store.instructions(settings), settings: settings,
-                                               key: store.credential(settings.cleanup).read())
-            if checked { try printJSON(result) } else { print(result) }
+            let mode = named ?? settings.mode
+            // Verbatim sends nothing: the transcript comes back as it went in.
+            let result = mode == Modes.verbatim ? text
+                : try await postprocess(text, instructions: store.instructions(settings, mode: mode), settings: settings,
+                                        key: store.credential(settings.cleanup).read())
+            if checked { try printJSON(result) } else { print(result, terminator: result.hasSuffix("\n") ? "" : "\n") }
         case ["stream"]:
             guard let settings = try? store.load(), settings.useStreaming,
                   try FileHandle.standardInput.readData(ofLength: 32) == settings.fingerprint() else { throw Failure("configuration") }
@@ -74,17 +82,19 @@ enum Helper {
         case ["uninstall", "--yes"]: try store.uninstall()
         case _ where args.first == "transcripts": try transcripts(Array(args.dropFirst()), store)
         case _ where args.first == "instructions": try instructions(Array(args.dropFirst()), store)
+        case _ where args.first == "modes": try modes(Array(args.dropFirst()), store)
         case _ where args.first == "usage": try usage(Array(args.dropFirst()), store)
         case _ where args.first == "update": try await update(Array(args.dropFirst()), store)
         case ["--help"], []:
             print("""
             ouvi transcribe FILE.wav  (uploads to the saved Speech provider)
             ouvi settings show | settings set [--replace]  (JSON on stdin)
-            ouvi postprocess  (transcript on stdin; requires post-processing on)
+            ouvi postprocess [--mode ID]  (transcript on stdin; requires post-processing on)
             ouvi key set|remove openai|openrouter|custom [--post-processing]  (key on stdin)
             ouvi key none custom [--post-processing]  (the saved Custom address takes no key)
             \(transcriptsUsage)
             \(instructionsUsage)
+            \(modesUsage)
             \(usageUsage)
             \(updateUsage)
             ouvi uninstall --yes  (deletes settings, logs, default transcripts and keys)

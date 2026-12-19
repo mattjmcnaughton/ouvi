@@ -647,7 +647,9 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         // so drawing never delays the first words, and what shows arrives
         // already recording. A microphone slow to open, or a request already
         // under way, shows it anyway.
-        dictation.record(source: .shortcut, delivery: delivery)
+        // The app the shortcut was pressed in may have its own mode. Only its
+        // bundle identifier is read, which needs no permission.
+        dictation.record(source: .shortcut, delivery: delivery, app: previousApp?.bundleIdentifier)
         showDue()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.showDue(waiting: false) }
     }

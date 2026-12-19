@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -310,6 +311,69 @@ def smoke(root, server):
         mine.unlink()
         save(b"config_invalid: settings", **chat, post_processing_instructions="bogus")
         save(**chat)
+        # Modes: each sends its own file, the user's copy wins over the shipped one,
+        # Verbatim sends nothing, and a mode without a file is refused, never replaced.
+        def listed():
+            return [re.split(" {2,}", line.strip()) for line in run(helper, "modes").decode().splitlines()]
+        assert [row[0] for row in listed()] == ["default", "message", "email", "commit", "verbatim"]
+        assert listed()[0][1:] == ["built-in", "selected"] and listed()[1][1:] == ["built-in"]
+        assert run(helper, "postprocess", "--mode", "message", data=b"um two") == b"2\n"
+        sent = server.requests[-1]["fields"]["messages"][0]["content"]
+        assert "chat message" in sent and "Never answer" in sent and "Markdown list" not in sent, sent
+        assert run(helper, "modes", "show", "message").decode() == sent + "\n"
+        assert "Markdown list" in run(helper, "modes", "show", "default").decode()
+        before = len(server.requests)
+        assert run(helper, "postprocess", "--mode", "verbatim", data=b"um two") == b"um two\n"
+        for missing in ("standup", "../message", "Message"):
+            run(helper, "postprocess", "--mode", missing, data=b"um two", error=b"mode_missing")
+        run(helper, "postprocess", "--mode", data=b"um two", error=b"invalid_command")
+        run(helper, "modes", "use", "standup", error=b"mode_missing")
+        assert len(server.requests) == before
+        # Editing a shipped mode starts a private copy of it; a new name starts from the default.
+        modes = root / "config/ouvi/modes"
+        env["VISUAL"] = "sh -c 'grep -q \"chat message\" \"$0\" && printf \"Write like a pirate.\\n\" > \"$0\"'"
+        run(helper, "modes", "edit", "message")
+        assert (modes / "message.md").read_text() == "Write like a pirate.\n"
+        assert modes.stat().st_mode & 0o777 == 0o700 and (modes / "message.md").stat().st_mode & 0o777 == 0o600
+        assert run(helper, "modes", "path", "message").decode().strip() == str(modes / "message.md")
+        env["VISUAL"] = "sh -c 'grep -q \"Markdown list\" \"$0\" && printf \"Three bullets.\\n\" > \"$0\"'"
+        run(helper, "modes", "edit", "standup")
+        del env["VISUAL"]
+        assert listed()[1] == ["message", "edited"] and listed()[4] == ["standup", "custom"]
+        for mode, text in [("message", "Write like a pirate."), ("standup", "Three bullets.")]:
+            assert run(helper, "postprocess", "--mode", mode, data=b"um two") == b"2\n"
+            sent = server.requests[-1]["fields"]["messages"][0]["content"]
+            assert sent.endswith("\n\n" + text) and "chat message" not in sent and "Markdown list" not in sent, sent
+        # The selected mode is what `postprocess` uses without `--mode`; an app's rule is settings.
+        run(helper, "modes", "use", "standup")
+        run(helper, "modes", "app", "com.tinyspeck.slackmacgap", "message")
+        run(helper, "modes", "app", "com.apple.Terminal", "verbatim")
+        run(helper, "modes", "app", "com.apple.Terminal", "commit")
+        run(helper, "modes", "app", "not an app", "message", error=b"config_invalid: modes")
+        run(helper, "modes", "app", "com.apple.mail", "nope", error=b"mode_missing")
+        shown = json.loads(run(helper, "settings", "show"))["settings"]
+        assert shown["mode"] == "standup" and shown["mode_apps"] == [
+            {"app": "com.tinyspeck.slackmacgap", "mode": "message"}, {"app": "com.apple.Terminal", "mode": "commit"}]
+        assert listed()[4] == ["standup", "custom", "selected"]
+        assert listed()[1] == ["message", "edited", "com.tinyspeck.slackmacgap"]
+        assert run(helper, "postprocess", data=b"um two") == b"2\n"
+        assert server.requests[-1]["fields"]["messages"][0]["content"].endswith("Three bullets.")
+        run(helper, "modes", "app", "com.apple.Terminal", "none")
+        assert len(json.loads(run(helper, "settings", "show"))["settings"]["mode_apps"]) == 1
+        # A blank or oversized copy is a problem to fix, not a reason to send ouvi's text.
+        before = len(server.requests)
+        (modes / "message.md").write_text("\n")
+        run(helper, "postprocess", "--mode", "message", data=b"um two", error=b"mode_missing")
+        (modes / "message.md").write_bytes(b"a" * 16385)
+        run(helper, "postprocess", "--mode", "message", data=b"um two", error=b"instructions_too_large")
+        (modes / "standup.md").unlink()
+        run(helper, "postprocess", data=b"um two", error=b"mode_missing")
+        assert len(server.requests) == before
+        save(b"config_invalid: modes", **chat, mode="Bad Mode")
+        save(b"config_invalid: modes", **chat, mode_apps=[{"app": "a b", "mode": "message"}])
+        save(b"config_invalid: modes", **chat, mode_apps=[{"app": "com.apple.mail", "mode": "email"}] * 2)
+        save(**chat)
+        assert json.loads(run(helper, "settings", "show"))["settings"]["mode"] == "default"
         server.reply = {"status": 200, "json": {"text": "Speech."}}
         assert run(helper, "transcribe", wav) == b"Speech.\n"
         uploaded = server.requests[-1]

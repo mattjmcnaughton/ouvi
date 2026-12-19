@@ -37,6 +37,8 @@ env -i HOME="$scratch/home" PATH="$scratch/bin:/usr/bin:/bin" ouvi --help | grep
     fail 'helper did not run through the bin link'
 env -i HOME="$scratch/home" PATH="$scratch/bin:/usr/bin:/bin" ouvi instructions default | grep -q '^# Post-processing instructions' ||
     fail 'helper did not find the default post-processing instructions through the bin link'
+env -i HOME="$scratch/home" PATH="$scratch/bin:/usr/bin:/bin" ouvi modes show message | grep -q '^# Message mode' ||
+    fail 'helper did not find the shipped modes through the bin link'
 
 echo '== DMG'
 hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$scratch/mount" "ouvi-$version.dmg"

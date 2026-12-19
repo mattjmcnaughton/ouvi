@@ -26,6 +26,7 @@ struct SettingsView: View {
     @State private var section = Section.provider
     @State private var browsing = false
     @State private var viewingUsage = false
+    @State private var choosingModes = false
     /// The user's own model prices (`CustomPrices`), read on appear.
     @State private var customPrices: [String: ModelPrice] = [:]
     let chooseFolder: () -> String?
@@ -73,6 +74,9 @@ struct SettingsView: View {
         var cleanupModel: String
         /// `default`, `amend` or `replace`.
         var instructionsMode = "default"
+        /// The selected mode and the per-app rules (`Modes`).
+        var mode = Modes.standard
+        var modeApps: [ModeApp] = []
         /// Dictate into apps: off by default, and then ouvi never pastes or types.
         var pasteEnabled = false
         var pasteShortcut = Shortcut.defaultPaste
@@ -116,6 +120,8 @@ struct SettingsView: View {
             cleanupURL = stored?.cleanupBaseUrl ?? ""
             cleanupModel = stored?.cleanupModel ?? ""
             instructionsMode = stored?.postProcessingInstructions ?? "default"
+            mode = stored?.mode ?? Modes.standard
+            modeApps = stored?.modeApps ?? []
             pasteEnabled = stored?.pasteShortcut != nil
             pasteShortcut = stored?.pasteShortcut ?? Shortcut.defaultPaste
             playSounds = stored?.playSounds ?? true
@@ -152,6 +158,8 @@ struct SettingsView: View {
             result.cleanupBaseUrl = address.isEmpty ? nil : address
             result.cleanupModel = chat.isEmpty ? nil : chat
             result.postProcessingInstructions = instructionsMode
+            result.mode = mode
+            result.modeApps = modeApps
             result.pasteShortcut = pasteEnabled ? pasteShortcut : nil
             result.playSounds = playSounds
             result.indicatorStyle = indicatorStyle.rawValue
@@ -253,6 +261,9 @@ struct SettingsView: View {
                 viewingUsage = false
                 customPrices = (try? CustomPrices().load()) ?? [:]
             }.themed(draft.theme)
+        } else if choosingModes, let directory = preferences.configDirectory {
+            ModesView(directory: directory, selected: $draft.mode, rules: $draft.modeApps) { choosingModes = false }
+                .themed(draft.theme)
         } else {
             settings
         }
@@ -578,6 +589,17 @@ struct SettingsView: View {
         Divider()
         Group {
             HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Modes")
+                    Text(modesSummary).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Button("Modes…") { choosingModes = true }.controlSize(.small).fixedSize()
+                    .disabled(preferences.configDirectory == nil)
+            }
+            Divider()
+            HStack {
                 Text("Provider")
                 Spacer()
                 Picker("Post-processing provider", selection: Binding(get: { draft.cleanupProvider },
@@ -602,6 +624,14 @@ struct SettingsView: View {
             Label("Transcript text goes to \(draft.stored.cleanup.host) after each recording.", systemImage: "cloud")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    /// The selected mode and how many apps have their own.
+    private var modesSummary: String {
+        let apps = draft.modeApps.count
+        let rules = apps == 0 ? "Give an app its own, such as Message in Slack."
+            : apps == 1 ? "1 app has its own." : "\(apps) apps have their own."
+        return "\(Modes.name(draft.mode)) is selected. \(rules)"
     }
 
     /// The user's instructions file, next to the settings file.

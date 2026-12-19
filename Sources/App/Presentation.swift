@@ -86,6 +86,8 @@ public final class Presentation: ObservableObject {
     /// The app an into-app request's text is going into, or went into; nil
     /// for review, and when no text field had focus.
     @Published public private(set) var destination: String?
+    /// The active request's mode by name, when the user uses modes; nil otherwise.
+    @Published public private(set) var mode: String?
     public static let levelCount = 44
     public private(set) var requestID: UUID?
     private var discardEditor: (() -> Void)?
@@ -102,6 +104,12 @@ public final class Presentation: ObservableObject {
         requestID = id
         stage = .awaitingAdmission
         return id
+    }
+
+    /// The mode this request post-processes in, for the surfaces to name.
+    func name(mode: String, requestID: UUID) {
+        guard self.requestID == requestID, stage == .awaitingAdmission else { return }
+        self.mode = mode
     }
 
     /// The microphone is open for this request, before the helper has admitted
@@ -163,6 +171,7 @@ public final class Presentation: ObservableObject {
         self.requestID = nil
         levels = []
         recordingStarted = nil
+        mode = nil // Named only while the request runs; review's note keeps it.
         // The server already maps whitespace-only text to ""; never normalize again.
         guard !text.isEmpty else {
             stage = .noSpeech
@@ -233,6 +242,7 @@ public final class Presentation: ObservableObject {
         endpointHost = nil
         livePreview = ""
         destination = nil
+        mode = nil
         requestID = nil
         editorID = UUID()
         discardEditor?()

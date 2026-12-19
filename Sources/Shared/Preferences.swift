@@ -123,6 +123,10 @@ public struct StoredSettings: Equatable, Sendable, Codable {
     var cleanupModel: String?
     /// `default`, `amend` or `replace` (`PostProcessingInstructions.Mode`).
     var postProcessingInstructions = "default"
+    /// The mode a dictation uses unless its app has a rule (`Modes`).
+    var mode = Modes.standard
+    /// Per-app modes, for dictations a shortcut starts in that app.
+    var modeApps: [ModeApp] = []
     /// The global shortcut that dictates straight into the focused app; nil
     /// (the default) turns that off, and ouvi then never pastes or types.
     public var pasteShortcut: String?
@@ -169,6 +173,7 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         case indicatorStyle, indicatorPosition, indicatorForRecord, ovoStyle, theme
         case indicatorOffset, ovoSize
         case postProcessingInstructions
+        case mode, modeApps
         case checkForUpdates
     }
 
@@ -196,6 +201,8 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         cleanupBaseUrl = try values.decodeIfPresent(String.self, forKey: .cleanupBaseUrl)
         cleanupModel = try values.decodeIfPresent(String.self, forKey: .cleanupModel)
         postProcessingInstructions = try values.decodeIfPresent(String.self, forKey: .postProcessingInstructions) ?? "default"
+        mode = try values.decodeIfPresent(String.self, forKey: .mode) ?? Modes.standard
+        modeApps = try values.decodeIfPresent([ModeApp].self, forKey: .modeApps) ?? []
         pasteShortcut = try values.decodeIfPresent(String.self, forKey: .pasteShortcut)
         playSounds = try values.decodeIfPresent(Bool.self, forKey: .playSounds) ?? true
         trackUsage = try values.decodeIfPresent(Bool.self, forKey: .trackUsage) ?? false
@@ -236,6 +243,8 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         try values.encode(cleanupBaseUrl, forKey: .cleanupBaseUrl)
         try values.encode(cleanupModel, forKey: .cleanupModel)
         try values.encode(postProcessingInstructions, forKey: .postProcessingInstructions)
+        try values.encode(mode, forKey: .mode)
+        try values.encode(modeApps, forKey: .modeApps)
         try values.encode(pasteShortcut, forKey: .pasteShortcut)
         try values.encode(playSounds, forKey: .playSounds)
         try values.encode(trackUsage, forKey: .trackUsage)

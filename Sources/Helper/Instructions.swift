@@ -18,6 +18,23 @@ extension Settings {
     }
 }
 
+extension Settings {
+    /// The system message post-processing sends in `mode`: the Instructions
+    /// setting for Default, else that mode's file. Verbatim sends nothing, so
+    /// it has none.
+    func instructions(_ settings: StoredSettings?, mode: String) throws -> String {
+        if mode == Modes.standard { return try instructions(settings) }
+        do { return try Modes.instructions(mode, in: directory) }
+        catch let problem as PostProcessingInstructions.Problem {
+            switch problem {
+            case .tooLarge: throw Failure("instructions_too_large")
+            case .missing, .blank: throw Failure("mode_missing")
+            case .unreadable: throw Failure("instructions_unavailable")
+            }
+        }
+    }
+}
+
 extension Helper {
     static let instructionsUsage = """
     ouvi instructions show | default | path  (what post-processing sends; ouvi's default; your file)

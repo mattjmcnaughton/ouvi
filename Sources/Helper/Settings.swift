@@ -77,6 +77,7 @@ struct Settings {
                   $0.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil }) else {
             throw Failure("config_invalid: vocabulary")
         }
+        guard Modes.valid(value.mode), Modes.valid(value.modeApps) else { throw Failure("config_invalid: modes") }
         guard value.useStreaming ? value.presetStreaming != false : !value.streamOnly else {
             throw Failure("config_invalid: streaming")
         }

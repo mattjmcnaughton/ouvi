@@ -21,12 +21,15 @@ enum PostProcessingInstructions {
     /// The user's file, next to `config.json`.
     static func userFile(in configDirectory: URL) -> URL { configDirectory.appendingPathComponent(fileName) }
 
-    /// The shipped default, `Contents/Resources` beside the running binary's
-    /// folder. Symlinks are resolved first, as the cask links the helper.
-    static func readDefault() throws -> String {
+    /// The shipped default.
+    static func readDefault() throws -> String { try resource(fileName) }
+
+    /// A shipped text file, from `Contents/Resources` beside the running
+    /// binary's folder. Symlinks are resolved first, as the cask links the helper.
+    static func resource(_ path: String) throws -> String {
         guard let binary = Bundle.main.executableURL?.resolvingSymlinksInPath() else { throw Problem.missing }
         let url = binary.deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Resources").appendingPathComponent(fileName)
+            .appendingPathComponent("Resources").appendingPathComponent(path)
         guard let data = try? Data(contentsOf: url), data.count <= 65_536,
               let text = String(data: data, encoding: .utf8), !text.allSatisfy(\.isWhitespace)
         else { throw Problem.missing }

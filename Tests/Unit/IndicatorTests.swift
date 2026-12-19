@@ -16,6 +16,13 @@ final class IndicatorTests: XCTestCase {
         XCTAssertEqual(intoApp?.spoken, "Recording into Notes")
         // The record shortcut, or the into-app one with no text field focused.
         XCTAssertEqual(IndicatorContent(stage: .recording, destination: nil)?.detail, "for review")
+        // With modes in use, the pill names the one this dictation is in.
+        let inMode = IndicatorContent(stage: .recording, destination: "Slack", mode: "Message")
+        XCTAssertEqual(inMode?.detail, "into Slack")
+        XCTAssertEqual(inMode?.mode, "Message")
+        XCTAssertEqual(inMode?.spoken, "Recording into Slack, Message mode")
+        XCTAssertEqual(IndicatorContent(stage: .transcribing, destination: "Slack", mode: "Message"),
+                       IndicatorContent(stage: .transcribing, destination: "Slack"))
 
         XCTAssertEqual(IndicatorContent(stage: .transcribing, destination: "Notes")?.label, "Transcribing…")
         XCTAssertEqual(IndicatorContent(stage: .cleaning, destination: "Notes")?.glyph, .working)

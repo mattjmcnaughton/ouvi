@@ -12,8 +12,11 @@ private final class Heard: @unchecked Sendable {
 private final class ControlledRequest: DictationRequest {
     var settings: StoredSettings?
     var cleanup: CheckedContinuation<String, Error>?
-    func clean(_ text: String) async throws -> String {
-        try await withCheckedThrowingContinuation { cleanup = $0 }
+    /// The mode each post-processing request named.
+    var modes: [String] = []
+    func clean(_ text: String, mode: String) async throws -> String {
+        modes.append(mode)
+        return try await withCheckedThrowingContinuation { cleanup = $0 }
     }
     var admission: CheckedContinuation<Admission, Error>?
     var result: CheckedContinuation<String, Error>?
@@ -100,6 +103,79 @@ final class DictationTests: XCTestCase {
             XCTAssertEqual(raw.contains("\"cleanup_failed\",\"code\":\"external_unauthorized\""), scenario == "denied")
             XCTAssertEqual(raw.contains("cleanup_"), scenario != "cancel")
         }
+    }
+
+    /// The app a shortcut started in chooses the mode; the Record button uses
+    /// the selected one. Verbatim never asks for post-processing.
+    @MainActor
+    func testTheAppsModeChoosesTheInstructionsAndVerbatimSendsNothing() async throws {
+        let slack = "com.tinyspeck.slackmacgap", terminal = "com.apple.Terminal"
+        let cases: [(app: String?, mode: String, name: String)] = [
+            (slack, "message", "Message"), (terminal, "verbatim", "Verbatim"), (nil, "email", "Email"),
+            ("com.apple.Notes", "email", "Email"), (slack, "missing", "Message")
+        ]
+        for scenario in cases {
+            let model = Presentation()
+            let request = ControlledRequest()
+            var settings = StoredSettings(modelId: nil)
+            settings.postprocess = true
+            settings.mode = "email"
+            settings.modeApps = [ModeApp(app: slack, mode: "message"), ModeApp(app: terminal, mode: "verbatim")]
+            request.settings = settings
+            let controller = DictationController(presentation: model, makeRequest: { request },
+                permission: { true }, makeCapture: { _, _ in ControlledCapture() })
+            controller.record(source: .shortcut, app: scenario.app)
+            try await wait { request.admission != nil }
+            XCTAssertEqual(model.mode, scenario.name, "named from the first moment")
+            request.admission?.resume(returning: Self.standard)
+            try await wait { model.stage == .recording && request.result != nil }
+            // A rule changed now belongs to the next dictation, not this one.
+            request.settings?.modeApps = []
+            request.settings?.mode = "commit"
+            controller.stop()
+            request.result?.resume(returning: "um fifteen")
+            if scenario.mode == "verbatim" {
+                try await wait { model.stage == .fallback }
+                XCTAssertEqual(request.modes, [], "Verbatim sends nothing to post-processing")
+                XCTAssertEqual(model.transcript, "um fifteen")
+                XCTAssertFalse(model.hasOriginal)
+                XCTAssertEqual(model.reviewNote, "Verbatim mode: not post-processed.")
+                continue
+            }
+            try await wait { request.cleanup != nil }
+            XCTAssertEqual(request.modes, [scenario.mode == "missing" ? "message" : scenario.mode])
+            if scenario.mode == "missing" {
+                request.cleanup?.resume(throwing: BackendFailure(code: "mode_missing"))
+                try await wait { model.stage == .fallback }
+                XCTAssertEqual(model.transcript, "um fifteen")
+                XCTAssertTrue(model.reviewNote?.contains("Message mode has no instructions") == true, model.reviewNote ?? "")
+            } else {
+                request.cleanup?.resume(returning: "15")
+                try await wait { model.stage == .fallback }
+                XCTAssertEqual(model.transcript, "15")
+                XCTAssertTrue(model.reviewNote?.hasSuffix("· \(scenario.name) mode") == true, model.reviewNote ?? "")
+            }
+            XCTAssertNil(model.mode, "review is no longer a request")
+        }
+        // Someone who never chose a mode sees and sends nothing new.
+        let model = Presentation()
+        let request = ControlledRequest()
+        request.settings = StoredSettings(modelId: nil)
+        request.settings?.postprocess = true
+        let controller = DictationController(presentation: model, makeRequest: { request },
+            permission: { true }, makeCapture: { _, _ in ControlledCapture() })
+        controller.record(source: .shortcut, app: slack)
+        try await wait { request.admission != nil }
+        XCTAssertNil(model.mode)
+        request.admission?.resume(returning: Self.standard)
+        try await wait { model.stage == .recording && request.result != nil }
+        controller.stop()
+        request.result?.resume(returning: "um fifteen")
+        try await wait { request.cleanup != nil }
+        XCTAssertEqual(request.modes, ["default"])
+        request.cleanup?.resume(returning: "15")
+        try await wait { model.stage == .fallback }
+        XCTAssertFalse(model.reviewNote?.contains("mode") == true, model.reviewNote ?? "")
     }
 
     @MainActor

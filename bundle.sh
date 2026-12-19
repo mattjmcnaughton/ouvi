@@ -12,6 +12,7 @@ trap 'rm -rf "$stage"' EXIT
 contents="$stage/ouvi.app/Contents"
 mkdir -p "$contents"/{MacOS,Helpers,Resources}
 cp LICENSE Resources/AppIcon.icns Resources/post-processing-instructions.md "$contents/Resources/"
+cp -R Resources/modes "$contents/Resources/modes"
 cp Info.plist "$contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$version" "$contents/Info.plist"
 

@@ -237,6 +237,7 @@ public struct OuviView: View {
                 .keyboardShortcut(.defaultAction)
             caption(settings.useStreaming ? "Audio streams to your provider as you speak.\nCancel can’t take back audio already sent."
                     : "Stop to send audio to your provider. Cancel to discard it.")
+            ModePicker(preferences: preferences)
         } else {
             title("Welcome to ouvi")
             caption("Choose a transcription provider to get started. By default, ouvi sends audio when you stop recording.")
@@ -297,7 +298,8 @@ public struct OuviView: View {
             }
         }
         // What the shortcut's request will do with the text, when it has a say.
-        let destination = panelShortcuts?.destination.map { "\n" + $0 } ?? ""
+        let destination = (panelShortcuts?.destination.map { "\n" + $0 } ?? "")
+            + (presentation.mode.map { "\n\($0) mode." } ?? "")
         if stage == .cleaning {
             caption("Sending transcript text to \(presentation.cleanupHost)." + destination)
         } else if stage == .transcribing {
@@ -305,9 +307,9 @@ public struct OuviView: View {
         } else if let panelShortcuts {
             caption("Release or press \(panelShortcuts.record) to stop. \(panelShortcuts.cancel) cancels." + destination)
         } else if streaming {
-            caption("Cancel can’t take back audio already sent.")
+            caption("Cancel can’t take back audio already sent." + destination)
         } else {
-            caption("Return sends the recording. Escape discards it.")
+            caption("Return sends the recording. Escape discards it." + destination)
         }
     }
 

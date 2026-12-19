@@ -48,7 +48,7 @@ enum RequestProbe {
             try encoder.encode(settings).write(to: path)
             if cleanup {
                 request.cancel()
-                do { _ = try await request.clean("um two"); fatalError("cleaned with changed address") }
+                do { _ = try await request.clean("um two", mode: "default"); fatalError("cleaned with changed address") }
                 catch let error as BackendFailure where error == .configuration { return }
             }
             request.finish()

@@ -90,9 +90,9 @@ final class HelperRequest: DictationRequest {
         return try await run(["upload"], input: input)
     }
 
-    func clean(_ text: String) async throws -> String {
-        guard let settings, settings.postprocess else { throw BackendFailure.configuration }
-        return try await run(["postprocess", "--checked"], input: settings.fingerprint() + Data(text.utf8))
+    func clean(_ text: String, mode: String) async throws -> String {
+        guard let settings, settings.postprocess, Modes.valid(mode) else { throw BackendFailure.configuration }
+        return try await run(["postprocess", "--checked", "--mode", mode], input: settings.fingerprint() + Data(text.utf8))
     }
 
     private func run(_ arguments: [String], input: Data) async throws -> String {

@@ -3,7 +3,8 @@ import Foundation
 @MainActor
 protocol DictationRequest: AnyObject {
     var settings: StoredSettings? { get }
-    func clean(_ text: String) async throws -> String
+    /// Post-processes `text` with `mode`'s instructions (`Modes`).
+    func clean(_ text: String, mode: String) async throws -> String
     /// Reads status, reserves the slot and opens the streaming upload.
     func reserve() async throws -> Admission
     /// Thread-safe: forwards canonical PCM to the open upload as capture produces it.
@@ -39,6 +40,8 @@ public final class DictationController {
     private var request: DictationRequest?
     /// Where the current request's transcript goes instead of review, kept for a retry.
     private var delivery: AppDelivery?
+    /// The current request's mode, chosen when it started and kept for a retry.
+    private var mode = Modes.standard
     private var capture: NativeCapture?
     private var task: Task<Void, Never>?
     private var outcome: Task<Void, Never>?
@@ -66,12 +69,18 @@ public final class DictationController {
     }
 
     /// `delivery` sends the transcript into the focused app instead of review.
-    func record(source: RecordingSource = .button, delivery: AppDelivery? = nil) {
+    /// `app` is the bundle identifier of the app a shortcut started this in,
+    /// which may have its own mode; the Record button has none.
+    func record(source: RecordingSource = .button, delivery: AppDelivery? = nil, app: String? = nil) {
         guard !presentation.stage.active, !presentation.canRetry else { return }
         let id = presentation.reserve(destination: delivery?.appName)
         let request = makeRequest()
+        // Chosen now: a later settings change never moves this request to another mode.
+        let mode = request.settings?.mode(forApp: app) ?? Modes.standard
+        if request.settings?.usesModes == true { presentation.name(mode: Modes.name(mode), requestID: id) }
         self.request = request
         self.delivery = delivery
+        self.mode = mode
         let sent = ByteCount()
         self.sent = sent
         mark = nil
@@ -99,7 +108,7 @@ public final class DictationController {
                     capture.stop(); request.cancel(); return
                 }
                 // The upload's outcome can arrive before Stop.
-                outcome = Task { await finished(request, id: id, delivery: delivery) }
+                outcome = Task { await finished(request, id: id, delivery: delivery, mode: mode) }
                 guard presentation.admit(requestID: id, editorMode: admission.editorMode,
                                          modelID: admission.modelID,
                                          provider: admission.provider,
@@ -118,7 +127,7 @@ public final class DictationController {
     func retry() {
         guard let request, let id = presentation.retry() else { return }
         mark = .now
-        outcome = Task { [delivery] in await finished(request, id: id, delivery: delivery) }
+        outcome = Task { [delivery, mode] in await finished(request, id: id, delivery: delivery, mode: mode) }
     }
 
     private func stop(capped: Bool) {
@@ -154,7 +163,7 @@ public final class DictationController {
         capture?.stop(); capture = nil
     }
 
-    private func finished(_ request: DictationRequest, id: UUID, delivery: AppDelivery?) async {
+    private func finished(_ request: DictationRequest, id: UUID, delivery: AppDelivery?, mode: String) async {
         do {
             let text = try await request.result()
             request.cancel() // The upload has ended; release it.
@@ -169,16 +178,22 @@ public final class DictationController {
             var note: String?
             var pasteRefusal: PasteRefusal?
             // Text already typed into the app is delivered as transcribed; post-processing would rewrite it.
-            if let settings, settings.postprocess, !text.isEmpty, delivery?.typedAny != true {
+            if let settings, settings.postprocess, mode == Modes.verbatim {
+                // Verbatim sends nothing to post-processing.
+                if !text.isEmpty { note = "Verbatim mode: not post-processed." }
+            } else if let settings, settings.postprocess, !text.isEmpty, delivery?.typedAny != true {
                 presentation.cleaning(host: settings.cleanup.host)
                 let started = ContinuousClock.now
                 var failure: String?
                 do {
-                    cleaned = try await request.clean(text)
+                    cleaned = try await request.clean(text, mode: mode)
                     note = "Post-processed by \(settings.cleanup.host) · \(settings.cleanupModelID)"
+                        + (settings.usesModes ? " · \(Modes.name(mode)) mode" : "")
                 } catch {
                     failure = (error as? BackendFailure)?.code ?? "generic_failure"
-                    if failure?.hasPrefix("instructions_") == true {
+                    if failure == "mode_missing" {
+                        note = "Showing original. The \(Modes.name(mode)) mode has no instructions. Check Modes in Settings."
+                    } else if failure?.hasPrefix("instructions_") == true {
                         note = "Showing original. Check your post-processing instructions file in Settings."
                     } else if (error as? BackendFailure)?.issue == .externalKey {
                         note = "Showing original. Check your Post-processing key’s permissions for chat completions."
