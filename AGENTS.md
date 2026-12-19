@@ -207,7 +207,7 @@ directly. They cover the review editor, shortcut parsing, dictation
 cancellation and late-result races (through controlled `DictationRequest` and
 `NativeCapture` substitutes), capture conversion, in-memory WAV/M4A batch
 encoding and format selection, presentation state, first-run setup,
-preferences against a scripted helper, logs, usage records, rotation and cost math, the post-processing stage (cancellation,
+preferences against a scripted helper, every Settings tab fitting the popover, logs, usage records, rotation and cost math, the post-processing stage (cancellation,
 denial, and its log events), the transcript store (what Copy saves, private
 modes, deleting only its own files, and editing in place), and the recording
 indicator (what it says per stage, where it is placed, and which shortcut uses
