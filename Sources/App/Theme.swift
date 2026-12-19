@@ -27,6 +27,8 @@ struct Theme: Equatable {
     var label = Color.white
     /// Warnings: the system orange, or red where orange is the theme's own color.
     var warning = Color.orange
+    /// The Holiday scheme: every mascot wears a Santa hat.
+    var festive = false
 
     init(_ theme: AppTheme) {
         switch theme {
@@ -61,6 +63,13 @@ struct Theme: Equatable {
             label = .black
             controls = Color.orange.mix(with: .black, by: 0.4)
             warning = .red
+        case .holiday:
+            // A deeper red than the system's, so the white label reads on it.
+            accent = Color.red.mix(with: .black, by: 0.22)
+            controls = accent
+            spectrum = [.red, .yellow, .green]
+            (recording, recordingRing, done) = (.red, .systemRed, .green)
+            festive = true
         }
     }
 

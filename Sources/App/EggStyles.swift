@@ -34,6 +34,12 @@ struct EggPose: Equatable {
     /// Where the working arc has turned to, in turns; nil when it is not shown.
     var arc: Double?
 
+    /// Mascots: how far ears or tufts perk up with the voice, 0...1; how far
+    /// the body floats, downward; and a working sway of ears, -1...1-ish.
+    var perk = 0.0
+    var bob = 0.0
+    var swing = 0.0
+
     /// Smiling egg: how far the open mouth drops, the blush, and the hum's phase.
     var mouth = 11.0
     var blush = 0.0
@@ -52,6 +58,7 @@ struct EggPose: Equatable {
         case .starting:
             ink = 0.45
             sink = 20 + (moving ? 1.5 * sin(time * 2.2) : 0)
+            if moving { bob = 1.5 * sin(time * 2.2) }
             ring = 0.45
         case .recording:
             // As the menu bar's bars: the newest level in the middle strip,
@@ -69,6 +76,8 @@ struct EggPose: Equatable {
                 cups = [cup, cup]
                 sink = -4 * level
                 mouth = 5 + 11 * level
+                perk = level
+                bob = -3 * level
             } else {
                 strips = [Double](repeating: 1, count: 5)
                 stripOpacity = heard.map { 0.35 + 0.65 * $0 }
@@ -80,8 +89,9 @@ struct EggPose: Equatable {
             arc = moving ? time.truncatingRemainder(dividingBy: 1) : -130.0 / 360
             if moving {
                 strips = (0..<5).map { 0.66 + 0.26 * sin(time * 7 - Double($0) * 0.95) }
-                let swing = 0.14 * sin(time * 6)
+                swing = 0.14 * sin(time * 6)
                 cups = [CGSize(width: 1 + swing, height: 1 + swing), CGSize(width: 1 - swing, height: 1 - swing)]
+                bob = 2 * sin(time * 3)
                 glance = 4 * tanh(4 * sin(time * 2.6))
                 hum = time * 8
             } else if style == .bars {
@@ -121,9 +131,9 @@ struct EggDrawing: View {
     let glyph: IndicatorContent.Glyph
     let unit: CGFloat
     let pose: EggPose
-    @Environment(\.theme) private var theme
+    @Environment(\.theme) var theme
 
-    private let shell = Color(nsColor: .textBackgroundColor)
+    let shell = Color(nsColor: .textBackgroundColor)
 
     var body: some View {
         ZStack {
@@ -132,6 +142,12 @@ struct EggDrawing: View {
             case .headphones: headphones
             case .nest: nest
             case .smile: smile
+            case .raccoon: raccoon
+            case .ghost: ghost
+            case .owl: owl
+            case .bunny: bunny
+            case .yeti: yeti
+            case .hippo: hippo
             }
         }
         .frame(width: 100 * unit, height: 100 * unit)
@@ -139,7 +155,7 @@ struct EggDrawing: View {
 
     /// What reacts to the voice: the recording color while recording, the
     /// done color once the text is in, the ink otherwise.
-    private var accent: Color {
+    var accent: Color {
         switch glyph {
         case .recording: theme.recording
         case .done: theme.done
@@ -155,6 +171,7 @@ struct EggDrawing: View {
                 UnitShape(OvoGeometry.egg).fill(shell)
                 UnitShape(OvoGeometry.egg).stroke(shell, style: pen(6))
                 Rectangle().fill(meter).mask { strips }.opacity(pose.ink)
+                if theme.festive { SantaHat(unit: unit, top: 16) }
                 if glyph == .done {
                     UnitShape(EggGeometry.barsCheck).stroke(shell, style: pen(8)).opacity(pose.closed)
                 }
@@ -206,6 +223,7 @@ struct EggDrawing: View {
                 case .symbol: UnitShape(EggGeometry.dashes(x: [36, 54], y: 60, width: 10)).stroke(.primary, style: pen(5))
                 default: UnitShape(EggGeometry.eyes(x: [35, 53], y: 58, width: 12, rise: 8)).stroke(.primary, style: pen(5))
                 }
+                if theme.festive { SantaHat(unit: unit, top: 15) }
             }
             .carried(pose, unit)
             corner
@@ -230,6 +248,7 @@ struct EggDrawing: View {
                             .position(at(x + pose.glance, 53))
                     }
                 }
+                if theme.festive { SantaHat(unit: unit, top: 28, width: 26) }
             }
             .rotationEffect(.degrees(pose.tilt), anchor: UnitPoint(x: 0.5, y: 0.92))
             .offset(y: pose.sink * unit)
@@ -264,6 +283,7 @@ struct EggDrawing: View {
                 default: UnitShape(OvoGeometry.curve(CGPoint(x: 39, y: 61), CGPoint(x: 50, y: 74), CGPoint(x: 61, y: 61)))
                     .stroke(accent, style: pen(6.5))
                 }
+                if theme.festive { SantaHat(unit: unit, top: 14) }
             }
             .carried(pose, unit)
             corner
@@ -274,27 +294,27 @@ struct EggDrawing: View {
     // MARK: Shared
 
     /// The check once the text is in, or the badge, at the top right.
-    @ViewBuilder private var corner: some View {
+    @ViewBuilder var corner: some View {
         if glyph == .done {
             UnitShape(EggGeometry.cornerCheck).stroke(theme.done, style: pen(6))
         }
         badge(86, 22)
     }
 
-    @ViewBuilder private func badge(_ x: CGFloat, _ y: CGFloat) -> some View {
+    @ViewBuilder func badge(_ x: CGFloat, _ y: CGFloat) -> some View {
         if let badge = pose.badge {
             Image(systemName: badge).font(.system(size: 20 * unit, weight: .bold)).foregroundStyle(.secondary).position(at(x, y))
         }
     }
 
-    private func pen(_ width: CGFloat) -> StrokeStyle {
+    func pen(_ width: CGFloat) -> StrokeStyle {
         StrokeStyle(lineWidth: width * unit, lineCap: .round, lineJoin: .round)
     }
 
-    private func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * unit, y: y * unit) }
+    func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * unit, y: y * unit) }
 }
 
-private extension View {
+extension View {
     /// Leans, squashes and lifts an egg about its base as `pose` says.
     func carried(_ pose: EggPose, _ unit: CGFloat) -> some View {
         let base = UnitPoint(x: 0.5, y: 0.92)
@@ -305,7 +325,7 @@ private extension View {
 }
 
 /// The new styles' paths, in Ovo's 100-unit square.
-private enum EggGeometry {
+enum EggGeometry {
     /// One of the five voice-bar strips, with gaps that close as `closed` reaches 1.
     static func strip(_ index: Int, closed: Double) -> Path {
         let gap = 4.4 * (1 - closed), width = (64 - 4 * gap) / 5

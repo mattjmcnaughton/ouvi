@@ -264,7 +264,12 @@ struct SettingsView: View {
                                 Text("System accent").tag(AppTheme.system)
                                 Text("Lagoon").tag(AppTheme.lagoon)
                                 Text("Yolk").tag(AppTheme.yolk)
+                                Text("Holiday").tag(AppTheme.holiday)
                             }.labelsHidden().fixedSize()
+                        }
+                        if Calendar.current.component(.month, from: Date()) == 12, draft.theme != .holiday {
+                            Text("It’s December: try Holiday, which puts a Santa hat on Ovo.")
+                                .font(.system(size: 11)).foregroundStyle(.secondary)
                         }
                         Divider()
                         indicatorSettings
@@ -337,14 +342,21 @@ struct SettingsView: View {
         }
         if draft.indicatorStyle == .ovo {
             HStack {
-                Text("Egg")
+                Text("Mascot")
                 Spacer()
-                Picker("Egg", selection: $draft.ovo) {
+                Picker("Mascot", selection: $draft.ovo) {
                     Text("Ovo").tag(OvoStyle.classic)
                     Text("Voice bars").tag(OvoStyle.bars)
                     Text("Headphones").tag(OvoStyle.headphones)
                     Text("Nest").tag(OvoStyle.nest)
                     Text("Smiling O").tag(OvoStyle.smile)
+                    Divider()
+                    Text("Raccoon").tag(OvoStyle.raccoon)
+                    Text("Ghost").tag(OvoStyle.ghost)
+                    Text("Owl").tag(OvoStyle.owl)
+                    Text("Bunny").tag(OvoStyle.bunny)
+                    Text("Yeti").tag(OvoStyle.yeti)
+                    Text("Hippo").tag(OvoStyle.hippo)
                 }.labelsHidden().fixedSize()
             }
         }
@@ -384,7 +396,7 @@ struct SettingsView: View {
         switch style {
         case .pill: return "One line: level, time and where the text goes."
         case .orb: return "Only the ring, following your voice."
-        case .ovo: return "Ovo, an egg that leans in to listen and hatches a check once the text is in. Click it to open the full panel."
+        case .ovo: return "Ovo, an egg that leans in to listen and hatches a check once the text is in, or another mascot. Click it to open the full panel."
         case .panel: return "The full panel, with Stop and Cancel buttons."
         case .off: return "No window. The menu bar ring turns red and follows your voice."
         }

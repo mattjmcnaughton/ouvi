@@ -220,6 +220,7 @@ private struct OvoDrawing: View {
                 UnitShape(OvoGeometry.lid).fill(shell)
                 UnitShape(OvoGeometry.egg).stroke(.primary, style: line).clipShape(UnitShape(OvoGeometry.topSide))
                 UnitShape(OvoGeometry.crack).stroke(.primary, style: line).opacity(pose.lidOpen ? 1 : 0)
+                if theme.festive { SantaHat(unit: unit, top: 16) }
             }
             .rotationEffect(.degrees(pose.lidOpen ? -18 : 0), anchor: UnitPoint(x: 0.18, y: 0.52))
             .offset(x: pose.lidOpen ? -2 * unit : 0, y: pose.lidOpen ? -11 * unit : 0)

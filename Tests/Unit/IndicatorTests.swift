@@ -157,6 +157,15 @@ final class IndicatorTests: XCTestCase {
         XCTAssertNotNil(pose(.nest, .working).arc)
         XCTAssertNil(pose(.nest, .recording).arc)
         XCTAssertEqual(pose(.smile, .symbol("xmark")).badge, "xmark")
+
+        for mascot in [OvoStyle.raccoon, .ghost, .owl, .bunny, .yeti, .hippo] {
+            XCTAssertGreaterThan(pose(mascot, .recording, levels: [1]).perk, pose(mascot, .recording, levels: [0]).perk,
+                                 "\(mascot) perks up at the voice")
+            XCTAssertEqual(pose(mascot, .done).perk, 0)
+        }
+        XCTAssertLessThan(pose(.ghost, .recording, levels: [1]).bob, 0, "the ghost floats up with the voice")
+        XCTAssertNotEqual(pose(.ghost, .working, time: 1).bob, pose(.ghost, .working, time: 1.3).bob)
+        XCTAssertNotEqual(pose(.bunny, .working, time: 1).swing, 0, "the bunny's ears flop while it works")
     }
 
     func testEggStylesHoldStillUnderReduceMotionAndShowTheVoiceOnlyInOpacity() {
@@ -175,12 +184,15 @@ final class IndicatorTests: XCTestCase {
                 XCTAssertEqual(early.lift, 0)
                 XCTAssertEqual(early.eyeOpen, 1, "no blinking")
                 XCTAssertEqual(early.glance, 0)
+                XCTAssertEqual(early.bob, 0)
+                XCTAssertEqual(early.swing, 0)
                 XCTAssertEqual(early.cups, [CGSize(width: 1, height: 1), CGSize(width: 1, height: 1)])
             }
             let quiet = still(style, .recording, levels: [0]), loud = still(style, .recording, levels: [1, 1, 1])
             XCTAssertEqual(quiet.strips, loud.strips)
             XCTAssertEqual(quiet.mouth, loud.mouth)
             XCTAssertEqual(quiet.sink, loud.sink)
+            XCTAssertEqual(quiet.perk, loud.perk)
             XCTAssertGreaterThan(loud.stripOpacity[2], quiet.stripOpacity[2])
             XCTAssertGreaterThan(loud.cupOpacity, quiet.cupOpacity)
             XCTAssertGreaterThan(loud.ring, quiet.ring)

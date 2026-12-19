@@ -127,10 +127,10 @@ def smoke(root, server):
     save(b"config_invalid: settings", ovo_style="chick")
     save(b"config_invalid: settings", theme="plaid")
     save(indicator_style="ovo", indicator_position="bottom_right", indicator_for_record=True,
-         ovo_style="nest", theme="yolk")
+         ovo_style="ghost", theme="holiday")
     shown = json.loads(run(helper, "settings", "show"))["settings"]
     assert (shown["indicator_style"], shown["indicator_position"], shown["indicator_for_record"]) == ("ovo", "bottom_right", True)
-    assert (shown["ovo_style"], shown["theme"]) == ("nest", "yolk")
+    assert (shown["ovo_style"], shown["theme"]) == ("ghost", "holiday")
     save()
     run(helper, "postprocess", data=b"off", error=b"configuration")
     config = root / "config/ouvi/config.json"

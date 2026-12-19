@@ -37,6 +37,18 @@ public enum OvoStyle: String, CaseIterable, Sendable {
     case nest
     /// A bold outlined egg with a smile: the "o" of ouvi.
     case smile
+    /// A raccoon with a mask, whose round ears perk up at the voice.
+    case raccoon
+    /// A little ghost that floats and says "ooh" with the voice.
+    case ghost
+    /// An owl with big eyes and ear tufts that rise with the voice.
+    case owl
+    /// A bunny whose long ears stand up to listen.
+    case bunny
+    /// A shaggy yeti whose small ears perk up at the voice.
+    case yeti
+    /// A hippo whose tiny ears wiggle and whose mouth opens wide with the voice.
+    case hippo
 }
 
 /// The app's color theme, for every surface (`Theme`). Monochrome draws in
@@ -52,6 +64,8 @@ public enum AppTheme: String, CaseIterable, Sendable {
     case lagoon
     /// Orange, with a yellow-to-orange voice.
     case yolk
+    /// Red and green, with a Santa hat on every mascot.
+    case holiday
 }
 
 /// The settings file as the backend reads it (`ouvi settings show`).
