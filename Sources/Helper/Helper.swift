@@ -74,6 +74,7 @@ enum Helper {
         case ["uninstall", "--yes"]: try store.uninstall()
         case _ where args.first == "transcripts": try transcripts(Array(args.dropFirst()), store)
         case _ where args.first == "instructions": try instructions(Array(args.dropFirst()), store)
+        case _ where args.first == "usage": try usage(Array(args.dropFirst()), store)
         case ["--help"], []:
             print("""
             ouvi transcribe FILE.wav  (uploads to the saved Speech provider)
@@ -83,6 +84,7 @@ enum Helper {
             ouvi key none custom [--post-processing]  (the saved Custom address takes no key)
             \(transcriptsUsage)
             \(instructionsUsage)
+            \(usageUsage)
             ouvi uninstall --yes  (deletes settings, logs, default transcripts and keys)
             """)
         default:

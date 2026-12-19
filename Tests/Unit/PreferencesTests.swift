@@ -49,10 +49,12 @@ final class PreferencesTests: XCTestCase {
                                                      "provider", "base_url", "external_model", "send_vocabulary",
                                                      "use_streaming", "postprocess", "cleanup_provider", "cleanup_base_url",
                                                      "cleanup_model", "post_processing_instructions", "save_transcripts", "transcripts_dir", "paste_shortcut",
-                                                     "play_sounds",
+                                                     "play_sounds", "track_usage", "show_costs",
                                                      "indicator_style", "indicator_position", "indicator_for_record",
                                                      "ovo_style", "theme"])
         XCTAssertEqual(object?["play_sounds"] as? Bool, true, "sounds are on unless turned off")
+        XCTAssertEqual(object?["track_usage"] as? Bool, false, "the usage log is opt-in")
+        XCTAssertEqual(object?["show_costs"] as? Bool, false, "costs are opt-in")
         XCTAssertEqual(object?["indicator_style"] as? String, "pill")
         XCTAssertEqual(object?["indicator_position"] as? String, "top", "under the menu bar unless moved")
         XCTAssertEqual(object?["ovo_style"] as? String, "classic")

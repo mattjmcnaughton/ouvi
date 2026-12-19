@@ -95,6 +95,11 @@ public struct StoredSettings: Equatable, Sendable, Codable {
     var saveTranscripts = false
     var transcriptsDir = ""
     var postprocess = false
+    /// The helper appends each provider request's metadata to the usage log
+    /// (`UsageLog`): never audio or text. Off by default.
+    var trackUsage = false
+    /// Usage shows estimated costs. Off by default.
+    var showCosts = false
     var cleanupProvider = "openai"
     var cleanupBaseUrl: String?
     var cleanupModel: String?
@@ -136,7 +141,7 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         case modelId, editorMode, networkIsolation, vocabulary, recordShortcut, cancelShortcut
         case copyShortcut, dismissShortcut, transcriptionMode, provider, baseUrl, externalModel, sendVocabulary
         case useStreaming, saveTranscripts, transcriptsDir, postprocess, cleanupProvider, cleanupBaseUrl, cleanupModel, pasteShortcut
-        case playSounds
+        case playSounds, trackUsage, showCosts
         case indicatorStyle, indicatorPosition, indicatorForRecord, ovoStyle, theme
         case postProcessingInstructions
     }
@@ -167,6 +172,8 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         postProcessingInstructions = try values.decodeIfPresent(String.self, forKey: .postProcessingInstructions) ?? "default"
         pasteShortcut = try values.decodeIfPresent(String.self, forKey: .pasteShortcut)
         playSounds = try values.decodeIfPresent(Bool.self, forKey: .playSounds) ?? true
+        trackUsage = try values.decodeIfPresent(Bool.self, forKey: .trackUsage) ?? false
+        showCosts = try values.decodeIfPresent(Bool.self, forKey: .showCosts) ?? false
         indicatorStyle = try values.decodeIfPresent(String.self, forKey: .indicatorStyle) ?? IndicatorStyle.pill.rawValue
         indicatorPosition = try values.decodeIfPresent(String.self, forKey: .indicatorPosition)
             ?? IndicatorPosition.top.rawValue
@@ -202,6 +209,8 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         try values.encode(postProcessingInstructions, forKey: .postProcessingInstructions)
         try values.encode(pasteShortcut, forKey: .pasteShortcut)
         try values.encode(playSounds, forKey: .playSounds)
+        try values.encode(trackUsage, forKey: .trackUsage)
+        try values.encode(showCosts, forKey: .showCosts)
         try values.encode(indicatorStyle, forKey: .indicatorStyle)
         try values.encode(indicatorPosition, forKey: .indicatorPosition)
         try values.encode(indicatorForRecord, forKey: .indicatorForRecord)

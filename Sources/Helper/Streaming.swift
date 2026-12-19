@@ -57,15 +57,22 @@ private func readFrame() throws -> Data {
     return frame
 }
 
+/// Bytes each way and canonical PCM bytes sent in a live session, for the usage log.
+private final class Meter: Sendable {
+    let state = OSAllocatedUnfairLock(initialState: (sent: 0, received: 0, audio: 0))
+}
+
 private extension URLSessionWebSocketTask {
-    func sendJSON(_ object: [String: Any]) async throws {
+    func sendJSON(_ object: [String: Any], meter: Meter) async throws {
         let data = try JSONSerialization.data(withJSONObject: object)
+        meter.state.withLock { $0.sent += data.count }
         try await send(.string(String(decoding: data, as: UTF8.self)))
     }
 
-    func event() async throws -> [String: Any] {
-        guard case .string(let text) = try await receive(),
-              let event = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+    func event(meter: Meter) async throws -> [String: Any] {
+        guard case .string(let text) = try await receive() else { throw Failure("external_failed") }
+        meter.state.withLock { $0.received += text.utf8.count }
+        guard let event = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
               event["type"] as? String != "error" else { throw Failure("external_failed") }
         return event
     }
@@ -106,6 +113,8 @@ func stream(_ settings: StoredSettings, key: String?) async throws -> String {
     // Do not open a billable session during the microphone permission prompt.
     let first = try readFrame()
     guard !first.isEmpty else { throw Failure("invalid_audio") }
+    let started = Date()
+    let meter = Meter()
     let scribe = settings.provider == "openrouter"
     if scribe && settings.presetStreaming == nil {
         guard let key, try await streamingModels(settings, key: key).contains(settings.model) else { throw Failure("external_rejected") }
@@ -131,7 +140,7 @@ func stream(_ settings: StoredSettings, key: String?) async throws -> String {
     }
     defer { handshake.cancel() }
     let terms = settings.sendVocabulary && !scribe ? settings.vocabulary : []
-    let hello = try await socket.event()
+    let hello = try await socket.event(meter: meter)
     if scribe {
         guard hello["message_type"] as? String == "session_started" else { throw Failure("external_rejected") }
     } else {
@@ -140,8 +149,9 @@ func stream(_ settings: StoredSettings, key: String?) async throws -> String {
         if !terms.isEmpty { transcription["prompt"] = "Vocabulary: \(terms.joined(separator: ", "))." }
         let input: [String: Any] = ["format": ["type": "audio/pcm", "rate": 24000],
                                    "transcription": transcription, "turn_detection": NSNull()]
-        try await socket.sendJSON(["type": "session.update", "session": ["type": "transcription", "audio": ["input": input]]])
-        guard try await socket.event()["type"] as? String == "session.updated" else { throw Failure("external_rejected") }
+        try await socket.sendJSON(["type": "session.update", "session": ["type": "transcription", "audio": ["input": input]]],
+                                  meter: meter)
+        guard try await socket.event(meter: meter)["type"] as? String == "session.updated" else { throw Failure("external_rejected") }
     }
 
     handshake.cancel()
@@ -153,19 +163,24 @@ func stream(_ settings: StoredSettings, key: String?) async throws -> String {
             var chunk = first
             while !chunk.isEmpty {
                 let audio = try encoder.encode(chunk, scribe: scribe)
+                let sent = encoder.bytes
+                meter.state.withLock { $0.audio = sent }
                 if !audio.isEmpty {
                     if scribe {
-                        try await socket.sendJSON(["message_type": "input_audio_chunk", "audio_base_64": audio.base64EncodedString(), "sample_rate": 16000, "commit": false])
+                        try await socket.sendJSON(["message_type": "input_audio_chunk", "audio_base_64": audio.base64EncodedString(), "sample_rate": 16000, "commit": false],
+                                                   meter: meter)
                     } else {
-                        try await socket.sendJSON(["type": "input_audio_buffer.append", "audio": audio.base64EncodedString()])
+                        try await socket.sendJSON(["type": "input_audio_buffer.append", "audio": audio.base64EncodedString()],
+                                                  meter: meter)
                     }
                 }
                 chunk = try readFrame()
             }
             stopping.withLock { $0 = true }
             if scribe {
-                try await socket.sendJSON(["message_type": "input_audio_chunk", "audio_base_64": "", "sample_rate": 16000, "commit": true])
-            } else { try await socket.sendJSON(["type": "input_audio_buffer.commit"]) }
+                try await socket.sendJSON(["message_type": "input_audio_chunk", "audio_base_64": "", "sample_rate": 16000, "commit": true],
+                                          meter: meter)
+            } else { try await socket.sendJSON(["type": "input_audio_buffer.commit"], meter: meter) }
             try await Task.sleep(for: .seconds(30))
             socket.cancel()
         } catch {
@@ -176,7 +191,7 @@ func stream(_ settings: StoredSettings, key: String?) async throws -> String {
     defer { sender.cancel() }
     var committed = "", partial = ""
     while true {
-        let event = try await socket.event()
+        let event = try await socket.event(meter: meter)
         let kind = event[scribe ? "message_type" : "type"] as? String
         // OpenAI's deltas only ever append, so they can be typed as they come;
         // Scribe's partials are revised and never are.
@@ -189,7 +204,13 @@ func stream(_ settings: StoredSettings, key: String?) async throws -> String {
         } else if kind == (scribe ? "committed_transcript" : "conversation.item.input_audio_transcription.completed"),
                   let text = event[scribe ? "text" : "transcript"] as? String {
             committed += text
-            if stopping.withLock({ $0 }) { return try checkedTranscript(committed, terms: terms) }
+            if stopping.withLock({ $0 }) {
+                let totals = meter.state.withLock { $0 }
+                let usage = (event["usage"] as? [String: Any]).flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+                recordUsage(settings, stage: .transcription, mode: "stream", audioBytes: totals.audio,
+                            sent: totals.sent, received: totals.received, reply: usage, started: started)
+                return try checkedTranscript(committed, terms: terms)
+            }
             guard scribe else { throw Failure("external_failed") }
             committed += " "
             partial = ""

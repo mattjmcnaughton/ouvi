@@ -25,6 +25,9 @@ struct SettingsView: View {
     private enum Section: String, CaseIterable { case provider = "Speech", cleanup = "Post-processing", writing = "Writing", shortcuts = "Shortcuts", general = "General" }
     @State private var section = Section.provider
     @State private var browsing = false
+    @State private var viewingUsage = false
+    /// The user's own model prices (`CustomPrices`), read on appear.
+    @State private var customPrices: [String: ModelPrice] = [:]
     let chooseFolder: () -> String?
     let copy: (String) -> Bool
     let log: AppLog
@@ -62,6 +65,8 @@ struct SettingsView: View {
         var useStreaming = false
         var saveTranscripts: Bool
         var transcriptsDir: String
+        var trackUsage = false
+        var showCosts = false
         var postprocess: Bool
         var cleanupProvider: String
         var cleanupURL: String
@@ -100,6 +105,8 @@ struct SettingsView: View {
             sendVocabulary = stored?.sendVocabulary ?? false
             saveTranscripts = stored?.saveTranscripts ?? false
             transcriptsDir = stored?.transcriptsDir ?? ""
+            trackUsage = stored?.trackUsage ?? false
+            showCosts = stored?.showCosts ?? false
             postprocess = stored?.postprocess ?? false
             cleanupProvider = stored?.cleanupProvider ?? "openai"
             cleanupURL = stored?.cleanupBaseUrl ?? ""
@@ -129,6 +136,8 @@ struct SettingsView: View {
             result.useStreaming = useStreaming
             result.saveTranscripts = saveTranscripts
             result.transcriptsDir = transcriptsDir
+            result.trackUsage = trackUsage
+            result.showCosts = showCosts
             result.postprocess = postprocess
             result.cleanupProvider = cleanupProvider
             let address = cleanupURL.trimmingCharacters(in: .whitespaces)
@@ -229,6 +238,11 @@ struct SettingsView: View {
     var body: some View {
         if browsing {
             TranscriptsView(store: TranscriptStore(draft.transcriptsDir, log: log), copy: copy) { browsing = false }
+        } else if viewingUsage {
+            UsageView(log: UsageLog(), prices: CustomPrices(), showCosts: draft.showCosts, configured: configuredModels) {
+                viewingUsage = false
+                customPrices = (try? CustomPrices().load()) ?? [:]
+            }.themed(draft.theme)
         } else {
             settings
         }
@@ -275,6 +289,8 @@ struct SettingsView: View {
                         indicatorSettings
                         Divider()
                         transcriptSettings
+                        Divider()
+                        usageSettings
                         if let path = preferences.settingsPath {
                             Divider()
                             field("Settings file") {
@@ -309,7 +325,10 @@ struct SettingsView: View {
         }
         // Previews the theme being chosen before it is saved.
         .themed(draft.theme)
-        .onAppear { if let loginItem { loginStatus = loginItem.status() } }
+        .onAppear {
+            if let loginItem { loginStatus = loginItem.status() }
+            customPrices = (try? CustomPrices().load()) ?? [:]
+        }
         .onChange(of: preferences.settingsRevision) { draft = Draft(preferences.settings) }
         .onChange(of: section) { enteringKey = false; newKey = "" }
         .onChange(of: [draft.baseURL, draft.cleanupURL, draft.cleanupProvider]) { enteringKey = false; newKey = "" }
@@ -418,6 +437,31 @@ struct SettingsView: View {
             Button("Browse transcripts…") { browsing = true }
             Spacer()
             if !draft.transcriptsDir.isEmpty { Button("Use default") { draft.transcriptsDir = "" } }
+        }.controlSize(.small)
+    }
+
+    /// The Speech model, and the post-processing model when that is on.
+    private var configuredModels: [(UsageRecord.Stage, String, String)] {
+        let stored = draft.stored
+        return [(.transcription, stored.provider, stored.model)]
+            + (stored.postprocess ? [(.postProcessing, stored.cleanupProvider, stored.cleanupModelID)] : [])
+    }
+
+    @ViewBuilder private var usageSettings: some View {
+        Toggle(isOn: $draft.trackUsage) { HStack { Text("Keep a usage log"); Spacer() } }.toggleStyle(.switch)
+        Toggle(isOn: $draft.showCosts) { HStack { Text("Show estimated costs"); Spacer() } }.toggleStyle(.switch)
+        Text("Off by default. Records each request’s time, model, audio length, bytes and tokens on this Mac, for speech and post-processing. Never audio or text, and nothing leaves your Mac.")
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        // OpenRouter reports each request's cost, so only the others need a price.
+        if draft.showCosts, let missing = configuredModels.first(where: {
+            $0.1 != "openrouter" && CustomPrices.price(customPrices, provider: $0.1, model: $0.2) == nil && !$0.2.isEmpty
+        }) {
+            Text("ouvi has no price for \(missing.2) (\(UsageView.providerName(missing.1))). Set one in Usage to include it in costs.")
+                .font(.callout).foregroundStyle(colors.warning).fixedSize(horizontal: false, vertical: true)
+        }
+        HStack {
+            Button("View usage…") { viewingUsage = true }
+            Spacer()
         }.controlSize(.small)
     }
 

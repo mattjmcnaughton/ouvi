@@ -62,7 +62,10 @@ func transcribe(_ pcm: Data, settings: StoredSettings, endpoint: URL, key: Strin
     body.append(audio)
     add("\r\n--\(boundary)--")
 
+    let started = Date()
     let reply = try await post(body, to: endpoint, type: "multipart/form-data; boundary=\(boundary)", key: key)
+    recordUsage(settings, stage: .transcription, mode: "batch", audioBytes: pcm.count,
+                sent: body.count, received: reply.count, reply: reply, started: started)
     struct Transcript: Decodable { let text: String }
     let text = try JSONDecoder().decode(Transcript.self, from: reply).text
     return try checkedTranscript(text, terms: terms)
@@ -73,7 +76,10 @@ func postprocess(_ text: String, instructions prompt: String, settings: StoredSe
         ["role": "system", "content": prompt], ["role": "user", "content": "<dictation>\n\(text)\n</dictation>"]
     ]])
     let endpoint = try settings.cleanup.url().appendingPathComponent("chat/completions")
+    let started = Date()
     let reply = try await post(body, to: endpoint, type: "application/json", key: key)
+    recordUsage(settings, stage: .postProcessing, mode: "batch", sent: body.count, received: reply.count,
+                reply: reply, started: started)
     struct Completion: Decodable {
         struct Choice: Decodable {
             struct Message: Decodable { let content: String; let refusal: String? }

@@ -35,6 +35,10 @@ icon:
     iconutil -c icns "$work/AppIcon.iconset" -o Resources/AppIcon.icns
     echo "Wrote Resources/AppIcon.icns"
 
+# Refresh Sources/Shared/PriceTable.swift from OpenAI's pricing page and OpenRouter's models API (review and commit the result; the app never fetches prices)
+prices:
+    python3 scripts/update-prices.py
+
 # Move the build to ~/Applications/ouvi.app (the previous one is kept in .build) and open it
 install: _quit
     #!/usr/bin/env bash

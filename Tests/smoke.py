@@ -148,6 +148,43 @@ def smoke(root, server):
         assert (audio.getnchannels(), audio.getsampwidth(), audio.getframerate()) == (1, 2, 16000)
         assert audio.readframes(40000) == b"\x00\x40" * 32000
     assert fields == {"model": b"fixture", "response_format": b"json", "language": b"en"}
+    # The usage log is off by default; on, it records metadata only, never text.
+    usage = root / "state/ouvi/usage/usage.jsonl"
+    assert not usage.exists()
+    save(track_usage=True)
+    server.reply = {"status": 200, "json": {"text": "Private words.", "usage": {"seconds": 2.0, "cost": 0.0001}}}
+    assert run(probe, helper, "send") == b"Private words.\n"
+    entry, = [json.loads(line) for line in usage.read_text().splitlines()]
+    assert entry.pop("time") and entry.pop("duration_ms") >= 0, entry
+    assert entry == {"stage": "transcription", "mode": "batch", "provider": "custom", "model": "fixture",
+                     "audio_seconds": 2.0, "bytes_sent": int(server.requests[-1]["headers"]["content-length"]),
+                     "bytes_received": len(json.dumps(server.reply["json"])), "reported_cost": 0.0001}, entry
+    assert usage.stat().st_mode & 0o777 == 0o600 and usage.parent.stat().st_mode & 0o777 == 0o700
+    listed = run(helper, "usage").decode()
+    assert "All time: 1 requests, 0.0 min of audio" in listed and "Costs are off" in listed and "$" not in listed, listed
+    chat = dict(track_usage=True, show_costs=True, postprocess=True, cleanup_provider="custom",
+                cleanup_base_url=server.base_url, cleanup_model="edit")
+    save(**chat)
+    server.reply = {"status": 200, "json": {"choices": [{"message": {"content": "2"}}],
+                                            "usage": {"prompt_tokens": 2000, "completion_tokens": 500}}}
+    assert run(helper, "postprocess", data=b"um two") == b"2\n"
+    entry = json.loads(usage.read_text().splitlines()[-1])
+    assert (entry["stage"], entry["model"], entry["input_tokens"], entry["output_tokens"]) == ("post_processing", "edit", 2000, 500)
+    assert "audio_seconds" not in entry and "reported_cost" not in entry
+    assert b"Private" not in usage.read_bytes() and b"um two" not in usage.read_bytes()
+    listed = run(helper, "usage", "--days", "7").decode()
+    assert "Estimated cost: $0.0001 (1 without a price, not counted)" in listed, listed
+    assert "Set a price: ouvi usage price custom edit --per-million IN OUT" in listed, listed
+    run(helper, "usage", "price", "custom", "edit", "--per-million", "0.4", "1.6")
+    assert (root / "config/ouvi/prices.json").stat().st_mode & 0o777 == 0o600
+    listed = run(helper, "usage").decode()
+    assert "Estimated cost: $0.0017\n" in listed and "no price" not in listed, listed
+    for bad in (["price", "custom", "bad model", "--per-minute", "1"], ["price", "custom", "edit", "--per-minute", "-1"],
+                ["clear"], ["--days", "0"]):
+        assert subprocess.run([helper, "usage", *bad], env=env, capture_output=True).returncode == 2, bad
+    run(helper, "usage", "clear", "--yes")
+    assert not usage.exists()
+    server.reply = {"status": 200, "json": {"text": "Fixture."}}
     shown = json.loads(run(helper, "settings", "show"))
     assert not shown["settings"]["use_streaming"]
     assert all(isinstance(m["streaming"], bool) for p in shown["presets"].values() for m in p["models"])
@@ -157,8 +194,12 @@ def smoke(root, server):
         live.authorization = None
         threading.Thread(target=live.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{live.server_port}/v1"
-        save(use_streaming=True, base_url=url)
+        save(use_streaming=True, base_url=url, track_usage=True)
         assert run(probe, helper, "stream") == b"Corrected.\n"
+        entry, = [json.loads(line) for line in usage.read_text().splitlines()]
+        assert (entry["mode"], entry["audio_seconds"]) == ("stream", 2.0), entry
+        assert entry["bytes_sent"] > 128000 and entry["bytes_received"] > 0, entry
+        run(helper, "usage", "clear", "--yes")
         run(probe, helper, "stream-cancel")
         save(use_streaming=True, base_url=url, send_vocabulary=True)
         live.fail = True
