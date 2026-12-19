@@ -1,4 +1,9 @@
-# ouvi
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/logo-dark.svg">
+    <img src="docs/media/logo-light.svg" alt="ouvi" height="80">
+  </picture>
+</h1>
 
 ouvi is a small menu bar dictation app for Apple silicon Macs. Click the ouvi ring in the menu bar (or hold ⌃⌥Space from any app), talk, and stop. Your words come back as editable text that you copy with one click. It sends audio to the speech-to-text provider you choose, either when you stop or live as you speak, and never saves recordings.
 

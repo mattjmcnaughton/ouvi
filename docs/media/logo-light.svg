@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="4 4 276 96" width="276" height="96" role="img" aria-labelledby="title">
+  <title id="title">ouvi</title>
+  <!-- Ovo in its recording pose, leaning toward the sound lines, for light pages. -->
+  <g fill="none" stroke="#1f2328" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke-width="4.5" d="M88.5 46q5.5 6.5 1.5 14M95 39q9.5 12 1.5 26.5"/>
+    <path stroke-width="6.5" d="M166 65a19 19 0 1 1-38 0a19 19 0 1 1 38 0ZM178.4 46V68.8a15.2 15.2 0 0 0 30.4 0V46M221.1 46L238.6 84L256.1 46M268.4 46V84"/>
+  </g>
+  <circle cx="268.4" cy="34.6" r="4.4" fill="#1f2328"/>
+  <g transform="rotate(9 44 92) translate(-6 0)">
+    <path d="M50 14C72 14 82 48 82 62C82 80 68 92 50 92C32 92 18 80 18 62C18 48 28 14 50 14Z" fill="none" stroke="#1f2328" stroke-width="4.5" stroke-linejoin="round"/>
+    <g fill="#ff3b30">
+      <ellipse cx="31" cy="71" rx="5.5" ry="3.4"/>
+      <ellipse cx="69" cy="71" rx="5.5" ry="3.4"/>
+    </g>
+    <g fill="#1f2328">
+      <ellipse cx="41" cy="62" rx="3.4" ry="4.6"/>
+      <ellipse cx="59" cy="62" rx="3.4" ry="4.6"/>
+      <circle cx="50" cy="75.5" r="4.2"/>
+    </g>
+  </g>
+</svg>
