@@ -1,34 +1,19 @@
 import Foundation
 
 extension Settings {
-    /// The system message post-processing sends with the transcript.
-    func instructions(_ settings: StoredSettings?) throws -> String {
-        let mode = settings?.instructionsMode ?? .standard
+    /// The system message post-processing sends in `mode`: the Instructions
+    /// setting for Default, else that mode's file alone. Verbatim sends
+    /// nothing, so it has none.
+    func instructions(_ settings: StoredSettings?, mode: String = Modes.standard) throws -> String {
+        let setting = settings?.instructionsMode ?? .standard
         do {
-            return try PostProcessingInstructions.compose(mode, default: PostProcessingInstructions.readDefault()) {
-                try PostProcessingInstructions.read(PostProcessingInstructions.userFile(in: directory))
-            }
+            return try Modes.sent(mode, setting: setting, in: directory)
         } catch let problem as PostProcessingInstructions.Problem {
             switch problem {
             case .tooLarge: throw Failure("instructions_too_large")
-            case .missing, .blank: throw Failure(mode == .replace ? "instructions_missing" : "instructions_unavailable")
-            case .unreadable: throw Failure("instructions_unavailable")
-            }
-        }
-    }
-}
-
-extension Settings {
-    /// The system message post-processing sends in `mode`: the Instructions
-    /// setting for Default, else that mode's file. Verbatim sends nothing, so
-    /// it has none.
-    func instructions(_ settings: StoredSettings?, mode: String) throws -> String {
-        if mode == Modes.standard { return try instructions(settings) }
-        do { return try Modes.instructions(mode, in: directory) }
-        catch let problem as PostProcessingInstructions.Problem {
-            switch problem {
-            case .tooLarge: throw Failure("instructions_too_large")
-            case .missing, .blank: throw Failure("mode_missing")
+            case .missing, .blank:
+                throw Failure(mode != Modes.standard ? "mode_missing"
+                              : setting == .replace ? "instructions_missing" : "instructions_unavailable")
             case .unreadable: throw Failure("instructions_unavailable")
             }
         }
@@ -37,7 +22,7 @@ extension Settings {
 
 extension Helper {
     static let instructionsUsage = """
-    ouvi instructions show | default | path  (what post-processing sends; ouvi's default; your file)
+    ouvi instructions show | default | path  (what the Default mode sends; ouvi's default; your file)
     ouvi instructions mode [default|amend|replace] | edit  (edit uses $VISUAL, $EDITOR or vi)
     """
 

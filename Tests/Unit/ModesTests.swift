@@ -75,6 +75,18 @@ final class ModesTests: XCTestCase {
         XCTAssertEqual(problem("message"), .unreadable, "others could change what is sent")
     }
 
+    func testAFileModeSendsOnlyItsOwnFileWhateverInstructionsIsSetTo() throws {
+        let root = try folder()
+        try "Use British spelling.".write(to: PostProcessingInstructions.userFile(in: root), atomically: false, encoding: .utf8)
+        try Modes.create("standup", in: root, seed: "Three bullets.")
+        for setting in PostProcessingInstructions.Mode.allCases {
+            XCTAssertEqual(try Modes.sent("standup", setting: setting, in: root),
+                           PostProcessingInstructions.frame + "\n\nThree bullets.", setting.rawValue)
+            XCTAssertEqual(try Modes.sent("message", setting: setting, in: root) { "Shipped \($0)." },
+                           PostProcessingInstructions.frame + "\n\nShipped message.", setting.rawValue)
+        }
+    }
+
     func testAnAppsRuleBeatsTheSelectedMode() {
         var settings = StoredSettings(modelId: nil)
         XCTAssertEqual(settings.mode(forApp: slack), "default")

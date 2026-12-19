@@ -44,15 +44,20 @@ struct ModePicker: View {
 }
 
 /// Settings › Post-processing › Modes: which mode is selected, which apps
-/// have their own, and each mode's file. Selection and rules are part of the
-/// Settings draft and save with it; files change at once.
+/// have their own, and each mode's instructions: what it sends, where that
+/// comes from, and the buttons that edit it. Selection and rules are part of
+/// the Settings draft and save with it; files change at once.
 @MainActor
 struct ModesView: View {
     let directory: URL
     @Binding var selected: String
     @Binding var rules: [ModeApp]
+    /// The Instructions setting in the draft, which the Default mode follows.
+    let instructions: PostProcessingInstructions.Mode
     let back: () -> Void
     @State private var modes: [DictationMode] = []
+    /// The mode whose instructions are open, with their text as last read.
+    @State private var shown: (id: String, sent: Result<String, PostProcessingInstructions.Problem>)?
     @State private var newName = ""
     @State private var problem: String?
     @State private var listHeight: CGFloat = 0
@@ -66,16 +71,22 @@ struct ModesView: View {
                 Spacer()
                 Text("Modes").font(.headline)
             }
-            Text("A mode tells post-processing what you’re writing. A shortcut uses the mode of the app you’re in; the Record button and every other app use the selected one.")
+            Text("A mode tells post-processing what you’re writing. A shortcut uses the mode of the app you’re in; the Record button and every other app use the selected one. Each mode sends only its own instructions: the Instructions setting (Default, Amend, Replace) changes the Default mode alone.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(modes) { mode in
-                        row(mode).padding(.horizontal, 12).padding(.vertical, 9)
-                        if mode.id != modes.last?.id { Divider().padding(.horizontal, 12) }
+            ScrollViewReader { list in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(modes) { mode in
+                            row(mode).padding(.horizontal, 12).padding(.vertical, 9).id(mode.id)
+                            if mode.id != modes.last?.id { Divider().padding(.horizontal, 12) }
+                        }
                     }
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { listHeight = $0 }
                 }
-                .onGeometryChange(for: CGFloat.self, of: \.size.height) { listHeight = $0 }
+                // Opened instructions may start below the fold; bring their row to the top.
+                .onChange(of: shown?.id) { _, id in
+                    if let id { withAnimation { list.scrollTo(id, anchor: .top) } }
+                }
             }
             // As tall as its rows, which grow a line when a mode has apps, until it must scroll.
             .frame(height: min(360, max(listHeight, 58)))
@@ -114,15 +125,14 @@ struct ModesView: View {
 
     private func row(_ mode: DictationMode) -> some View {
         let apps = rules.filter { $0.mode == mode.id }.map(\.app)
-        let hasFile = mode.source != .builtIn
-        let editable = mode.id != Modes.standard && mode.id != Modes.verbatim
+        let open = shown?.id == mode.id
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Button { selected = mode.id } label: {
                     HStack(spacing: 7) {
                         Image(systemName: selected == mode.id ? "largecircle.fill.circle" : "circle")
                             .foregroundStyle(selected == mode.id ? theme.accent : Color.secondary)
-                        Text(mode.name).fontWeight(.semibold)
+                        Text(mode.name).fontWeight(.semibold).lineLimit(1)
                     }.contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -144,26 +154,110 @@ struct ModesView: View {
                         }
                     }
                 }.controlSize(.small).fixedSize()
-                if editable {
-                    Menu {
-                        Button(hasFile ? "Edit file…" : "Edit a copy…") { edit(mode) }
-                        if hasFile {
-                            Button("Show in Finder") {
-                                NSWorkspace.shared.activateFileViewerSelecting([Modes.file(mode.id, in: directory)])
-                            }
-                            Button(mode.source == .edited ? "Move my copy to the Trash" : "Move to Trash") { trash(mode) }
+                // Verbatim sends nothing, so it has no instructions to show.
+                if mode.id != Modes.verbatim {
+                    Button { shown = open ? nil : (mode.id, sent(mode.id)) } label: {
+                        HStack(spacing: 4) {
+                            Text("Instructions")
+                            Image(systemName: open ? "chevron.up" : "chevron.down").imageScale(.small)
                         }
-                    } label: { Image(systemName: "ellipsis") }
-                        .menuIndicator(.hidden).controlSize(.small).fixedSize().accessibilityLabel("\(mode.name) file")
+                    }
+                    .controlSize(.small).fixedSize()
+                    .accessibilityLabel("\(mode.name) instructions").accessibilityValue(open ? "Shown" : "Hidden")
                 }
             }
             Text(Modes.summary(mode) + (apps.isEmpty ? "" : " In " + apps.map(Self.appName).joined(separator: ", ") + "."))
                 .font(.callout).foregroundStyle(.secondary).lineLimit(2).truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if let shown, open { detail(mode, shown.sent).padding(.top, 4) }
         }
     }
 
-    private func reload() { modes = Modes.list(in: directory) }
+    /// A mode's instructions: the text it sends, where that comes from, and
+    /// the ways to change it.
+    @ViewBuilder
+    private func detail(_ mode: DictationMode, _ sent: Result<String, PostProcessingInstructions.Problem>) -> some View {
+        switch sent {
+        case .success(let text):
+            ScrollView {
+                Text(text).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(height: 140)
+            .accessibilityLabel("\(mode.name) instructions")
+        case .failure(let problem):
+            Text(Self.explain(problem, mode: mode, instructions: instructions))
+                .font(.callout).foregroundStyle(theme.warning).fixedSize(horizontal: false, vertical: true)
+        }
+        Text(Self.origin(mode, instructions: instructions))
+            .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        HStack(spacing: 8) {
+            if mode.id == Modes.standard {
+                Button("Change Instructions…", action: back)
+            } else {
+                Button(mode.source == .builtIn ? "Edit a copy…" : "Edit file…") { edit(mode) }
+                if mode.source != .builtIn {
+                    Button("Show in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([Modes.file(mode.id, in: directory)])
+                    }
+                    Button(mode.source == .edited ? "Reset to ouvi’s" : "Move to Trash") { trash(mode) }
+                        .help(mode.source == .edited ? "Moves your copy to the Trash and sends ouvi’s \(mode.name) instructions again."
+                              : "Moves this mode’s file to the Trash.")
+                }
+            }
+        }.controlSize(.small)
+    }
+
+    /// Where a mode's instructions come from, and what the Instructions setting has to do with them.
+    static func origin(_ mode: DictationMode, instructions: PostProcessingInstructions.Mode) -> String {
+        let file = Modes.folderName + "/" + mode.id + ".md"
+        switch (mode.id, mode.source) {
+        case (Modes.standard, _):
+            switch instructions {
+            case .standard: return "Set by Instructions, now Default: ouvi’s built-in instructions."
+            case .amend: return "Set by Instructions, now Amend: ouvi’s built-in instructions, then your file."
+            case .replace: return "Set by Instructions, now Replace: only your file."
+            }
+        case (_, .builtIn):
+            return "ouvi’s built-in \(mode.name) instructions, sent on their own. Edit a copy… starts your version from this text; yours then replaces it."
+        case (_, .edited):
+            return "Your copy, \(file), sent instead of ouvi’s \(mode.name) instructions. Reset brings ouvi’s back."
+        case (_, .custom):
+            return "Your file, \(file), sent on its own."
+        }
+    }
+
+    /// Why a mode has nothing to send. Dictation in it then shows the original transcript.
+    static func explain(_ problem: PostProcessingInstructions.Problem, mode: DictationMode,
+                        instructions: PostProcessingInstructions.Mode) -> String {
+        let file = mode.id == Modes.standard ? PostProcessingInstructions.fileName : Modes.folderName + "/" + mode.id + ".md"
+        switch problem {
+        case .tooLarge: return "\(file) is too large. Keep it under 16 KB."
+        case .unreadable: return "Can’t read \(file). It must be yours, and only you may change it."
+        case .blank: return "\(file) is blank. Dictation in \(mode.name) shows the original transcript until it has instructions."
+        case .missing:
+            return mode.id == Modes.standard && instructions == .replace
+                ? "Replace needs your instructions in \(file). Until then, dictation in Default shows the original transcript."
+                : "These instructions are missing. Dictation in \(mode.name) shows the original transcript."
+        }
+    }
+
+    /// The instructions `id` sends now, or why it can't. Left out is the
+    /// fixed opening every mode shares, as Show default leaves it out;
+    /// `ouvi modes show` prints the whole message.
+    private func sent(_ id: String) -> Result<String, PostProcessingInstructions.Problem> {
+        do {
+            let message = try Modes.sent(id, setting: instructions, in: directory)
+            let opening = PostProcessingInstructions.frame + "\n\n"
+            return .success(message.hasPrefix(opening) ? String(message.dropFirst(opening.count)) : message)
+        } catch { return .failure(error as? PostProcessingInstructions.Problem ?? .unreadable) }
+    }
+
+    /// Rereads the list and the open instructions, which an editor may have changed.
+    private func reload() {
+        modes = Modes.list(in: directory)
+        if let id = shown?.id { shown = modes.contains { $0.id == id } ? (id, sent(id)) : nil }
+    }
 
     /// Starts the user's copy if there is none (from the shipped mode, or
     /// ouvi's default for a new one) and opens it in the Markdown app, or TextEdit.

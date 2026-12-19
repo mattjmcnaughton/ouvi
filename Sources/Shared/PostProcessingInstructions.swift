@@ -68,6 +68,12 @@ enum PostProcessingInstructions {
         }
     }
 
+    /// The system message the Instructions setting sends, from the shipped
+    /// default and the user's file in `configDirectory`.
+    static func sent(_ mode: Mode, in configDirectory: URL) throws -> String {
+        try compose(mode, default: readDefault()) { try read(userFile(in: configDirectory)) }
+    }
+
     /// Creates the user's file if it is missing: a copy of the default for
     /// Replace, so editing starts from it, and empty otherwise. Never
     /// overwrites a file or follows a link. The folder must already exist.

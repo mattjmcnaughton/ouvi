@@ -123,6 +123,15 @@ enum Modes {
             + (try text(id, in: configDirectory, shipped: shipped)).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// The system message a dictation in `id` sends. Default follows the
+    /// Instructions setting. Every other mode sends its own file alone: that
+    /// setting and the user's instructions file never reach it.
+    static func sent(_ id: String, setting: PostProcessingInstructions.Mode, in configDirectory: URL,
+                     shipped: (String) throws -> String = readShipped) throws -> String {
+        id == standard ? try PostProcessingInstructions.sent(setting, in: configDirectory)
+            : try instructions(id, in: configDirectory, shipped: shipped)
+    }
+
     /// Starts the user's file for a mode if it is missing, from `seed`: the
     /// shipped mode being edited, or ouvi's default for a new one. Never
     /// overwrites a file or follows a link.

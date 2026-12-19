@@ -262,7 +262,10 @@ struct SettingsView: View {
                 customPrices = (try? CustomPrices().load()) ?? [:]
             }.themed(draft.theme)
         } else if choosingModes, let directory = preferences.configDirectory {
-            ModesView(directory: directory, selected: $draft.mode, rules: $draft.modeApps) { choosingModes = false }
+            ModesView(directory: directory, selected: $draft.mode, rules: $draft.modeApps,
+                      instructions: PostProcessingInstructions.Mode(rawValue: draft.instructionsMode) ?? .standard) {
+                choosingModes = false
+            }
                 .themed(draft.theme)
         } else {
             settings
@@ -647,7 +650,7 @@ struct SettingsView: View {
         catch { instructionsState = .failure(error as? PostProcessingInstructions.Problem ?? .unreadable) }
     }
 
-    /// Default, Amend or Replace, with the file to edit and its state.
+    /// Default, Amend or Replace for the Default mode, with the file to edit and its state.
     @ViewBuilder private var instructionsSettings: some View {
         let mode = PostProcessingInstructions.Mode(rawValue: draft.instructionsMode) ?? .standard
         HStack {
@@ -688,9 +691,9 @@ struct SettingsView: View {
     }
 
     private static let instructionsSummary: [PostProcessingInstructions.Mode: String] = [
-        .standard: "ouvi’s built-in instructions: lists, punctuation and fillers. It never answers or carries out what you dictate.",
-        .amend: "ouvi’s built-in instructions, then yours. Yours win where they conflict.",
-        .replace: "Only your instructions. Edit file… starts it from ouvi’s default."
+        .standard: "The Default mode sends ouvi’s built-in instructions: lists, punctuation and fillers, never answering or carrying out what you dictate. Other modes send their own.",
+        .amend: "The Default mode sends ouvi’s built-in instructions, then yours. Yours win where they conflict. Other modes send their own.",
+        .replace: "The Default mode sends only your instructions. Edit file… starts it from ouvi’s default. Other modes send their own."
     ]
 
     private func instructionsStatus(_ mode: PostProcessingInstructions.Mode) -> (text: String, warning: Bool) {

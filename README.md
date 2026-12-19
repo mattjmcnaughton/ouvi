@@ -118,7 +118,9 @@ A mode tells post-processing what you're writing, so the same words come out as 
 
 - **Pick a mode** in the popover's **Mode** menu. The Record button uses it, and so does a shortcut in any app without a rule.
 - **Give an app its own mode** in **Settings › Post-processing › Modes…**: open the app, choose it from a mode's **Apps** menu, then **Save**. A shortcut pressed in that app uses its mode. The pill and the panel name the mode while you record, and the review note names it afterwards.
-- **Write your own.** Type a name and click **Create…**, or run `ouvi modes edit standup`. A mode is one Markdown file in `~/.config/ouvi/modes/`, started from ouvi's default instructions. **Edit a copy…** on a built-in mode starts from its text ([`Resources/modes`](Resources/modes)), and your copy then replaces it. Each file follows the same rules as the instructions file: at most 16 KB, writable only by you. If a mode's file is missing, blank or too large, you get the original transcript and nothing is sent.
+- **See and change a mode's instructions.** In **Modes…**, each mode's **Instructions** button shows the text it sends. On Message, Email or Commit, **Edit a copy…** starts your own file from ouvi's text ([`Resources/modes`](Resources/modes)) and opens it. Your copy then replaces ouvi's, and **Reset to ouvi's** moves it to the Trash. `ouvi modes edit message` does the same in your editor, and `ouvi modes show message` prints the whole message, including the fixed opening line every mode shares.
+- **Write your own.** Type a name and click **Create…**, or run `ouvi modes edit standup`. A mode is one Markdown file in `~/.config/ouvi/modes/`, started from ouvi's default instructions. Each file follows the same rules as the instructions file: at most 16 KB, writable only by you. If a mode's file is missing, blank or too large, you get the original transcript and nothing is sent.
+- **Modes and Instructions don't stack.** Default, Amend and Replace change the Default mode only. Every other mode sends its own file and nothing else, so your Amend or Replace file never reaches Message, Email, Commit or a mode of yours. Put a rule you want everywhere in each mode's file.
 
 ouvi learns which app you're in from the app's identifier, which macOS gives any app without a permission. It never reads the app's windows or text to choose a mode, and it never sends the app's name anywhere. A mode is fixed when the recording starts.
 
@@ -163,6 +165,8 @@ ouvi instructions show             # print exactly what the Default mode sends
 ouvi modes                         # every mode, the selected one, and each app's
 ouvi modes show message            # print exactly what a mode sends
 ouvi modes edit standup            # create or edit a mode in $VISUAL, $EDITOR or vi
+ouvi modes edit message            # start your copy of a built-in mode from ouvi's text
+rm "$(ouvi modes path message)"    # go back to ouvi's Message instructions
 ouvi modes use message             # select the mode for the Record button and apps without a rule
 ouvi modes app com.tinyspeck.slackmacgap message   # or none, to remove the rule
 ouvi transcripts list              # saved transcripts, newest first, numbered

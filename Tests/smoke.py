@@ -322,6 +322,17 @@ def smoke(root, server):
         assert "chat message" in sent and "Never answer" in sent and "Markdown list" not in sent, sent
         assert run(helper, "modes", "show", "message").decode() == sent + "\n"
         assert "Markdown list" in run(helper, "modes", "show", "default").decode()
+        # Amend and Replace change the Default mode alone: a file mode never gets the user's instructions file.
+        mine.write_text("Use British spelling.\n")
+        mine.chmod(0o600)
+        for setting in ("amend", "replace"):
+            save(**chat, post_processing_instructions=setting)
+            assert run(helper, "modes", "show", "message").decode() == sent + "\n"
+            assert run(helper, "modes", "show", "default").decode().endswith("Use British spelling.\n")
+        mine.unlink()
+        save(**chat)
+        # Default has no file of its own to edit: `ouvi instructions` owns it.
+        run(helper, "modes", "edit", "default", error=b"mode_missing")
         before = len(server.requests)
         assert run(helper, "postprocess", "--mode", "verbatim", data=b"um two") == b"um two\n"
         for missing in ("standup", "../message", "Message"):

@@ -4,6 +4,8 @@ extension Helper {
     static let modesUsage = """
     ouvi modes [list] | show ID | path ID | edit ID  (edit uses $VISUAL, $EDITOR or vi)
     ouvi modes use ID | app BUNDLE_ID ID|none  (the selected mode; one app's mode)
+      A mode sends only its own file, which show prints; `ouvi instructions` changes the default mode alone.
+      edit message|email|commit starts your copy from ouvi's text; delete the file path prints to get ouvi's back.
     """
 
     /// Lists, shows, edits and chooses post-processing modes.

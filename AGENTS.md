@@ -54,7 +54,10 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   identifier (`NSWorkspace`, no permission) to `DictationController.record`,
   which fixes the mode when the request starts and hands it to
   `postprocess --checked --mode ID`; `ouvi modes` lists, shows, edits and
-  chooses them. A mode file is read as privately as the instructions file,
+  chooses them. `Modes.sent` is the one place that says what a mode sends:
+  Default follows the Instructions setting, and every other mode sends its
+  own file alone, so Amend, Replace and the user's instructions file never
+  reach it. A mode file is read as privately as the instructions file,
   and a problem with the user's copy fails with `mode_missing` rather than
   sending the shipped text. A missing or unreadable key fails closed with
   `credential_unavailable`; only a Custom address with no key saved at all may
@@ -133,7 +136,11 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   back to fake results. `ModesView.swift` is the ready page's Mode menu (`ModePicker`, which
   saves the selected mode at once) and Settings › Post-processing › Modes…
   (`ModesView`), whose selection and per-app rules belong to the Settings
-  draft while its mode files change at once. `Setup.swift` and `SetupView.swift` are the first-run
+  draft while its mode files change at once. Each row's Instructions button
+  shows that mode's text (without the fixed opening every mode shares) with
+  Edit a copy… or Edit file…, Show in Finder, and Reset to ouvi's or Move to
+  Trash; Default's shows what the Instructions setting sends and leads back
+  to it. `Setup.swift` and `SetupView.swift` are the first-run
   pages in the popover (provider and key, microphone prompt and a live meter
   that is never recorded, then practice); they show only while something is
   missing and end on the first transcript, Finish or Skip.
@@ -250,7 +257,8 @@ cancellation and late-result races (through controlled `DictationRequest` and
 encoding and format selection, presentation state, first-run setup,
 preferences against a scripted helper, every Settings tab fitting the popover, logs, usage records, rotation and cost math, the post-processing stage (cancellation,
 denial, and its log events), modes (IDs, the list, the user's file winning over
-the shipped one without ever falling back to it, per-app rules, and a
+the shipped one without ever falling back to it, a file mode sending the same
+text whatever Instructions is set to, per-app rules, and a
 dictation keeping the mode it started in), the transcript store (what Copy saves, private
 modes, deleting only its own files, and editing in place), the recording
 indicator (what it says per stage, where it is placed, and which shortcut uses
@@ -268,7 +276,7 @@ Custom and M4A for OpenAI/OpenRouter), loopback WebSocket
 streaming, cancellation and mid-recording settings-change guards, error codes
 without leaking provider bodies, endpoint overrides with a key per address,
 `postprocess` against the fake provider's chat route, `modes` (what each mode
-sends, editing a copy with a `$VISUAL`, the selected mode and per-app rules,
+sends, Amend and Replace changing only Default, editing a copy with a `$VISUAL`, the selected mode and per-app rules,
 and Verbatim sending nothing), opt-in usage records
 for upload, streaming and post-processing with `ouvi usage`, `price` and
 `clear`, `transcripts list`,
