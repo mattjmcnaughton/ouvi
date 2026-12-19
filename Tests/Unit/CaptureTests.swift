@@ -62,6 +62,32 @@ final class CaptureTests: XCTestCase {
         XCTAssertTrue(invalidStream.bytes.isEmpty, "an invalid chunk is never partly streamed")
     }
 
+    /// Decodes the canonical little-endian Float32 samples a recording streamed.
+    private func samples(_ bytes: Data) -> [Float] {
+        stride(from: 0, to: bytes.count, by: 4).map { offset in
+            Float(bitPattern: (0..<4).reduce(UInt32(0)) { $0 | UInt32(bytes[offset + $1]) << (8 * $1) })
+        }
+    }
+
+    func testClippedSpeechIsKeptWithinFullScale() throws {
+        // Loud speech flattens at ±1 in the device's 48 kHz format; resampling to
+        // 16 kHz overshoots those edges. That chunk used to end the recording.
+        let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)!
+        let streamed = Streamed()
+        let recording = try PCMRecording(format: format, sink: streamed.append)
+        let input = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4_800)!
+        input.frameLength = 4_800
+        for i in 0..<4_800 {
+            input.floatChannelData![0][i] = max(-1, min(1, 1.5 * sin(Float(i) * 2 * .pi * 300 / 48_000)))
+        }
+        for _ in 0..<3 { try recording.append(input) }
+        let decoded = samples(streamed.bytes)
+        XCTAssertGreaterThan(decoded.count, 4_000)
+        XCTAssertTrue(decoded.allSatisfy { abs($0) <= 1 })
+        XCTAssertEqual(decoded.map(abs).max() ?? 0, 1, accuracy: 0.001, "clipped peaks stay at full scale")
+        XCTAssertEqual(recording.finish(), streamed.bytes.count)
+    }
+
     func testLevelIsEachChunksLoudnessOnAFixedScale() throws {
         // 0 at -55 dBFS RMS or quieter, 1 at -10 dBFS or louder, linear in decibels:
         // a constant 0.01 is -40 dBFS, one third of the way up.

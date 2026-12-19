@@ -78,10 +78,13 @@ final class PCMRecording {
         guard status != .error, error == nil, let samples = output.floatChannelData?[0] else {
             throw CaptureFailure.invalidAudio
         }
-        // Validate the entire converted chunk before accepting any of it.
+        // Validate the entire converted chunk before accepting any of it. Loud
+        // speech clips at ±1 and resampling overshoots it, so out-of-range
+        // samples are clipped back; only non-finite ones are invalid.
         var energy: Float = 0
         for index in 0..<Int(output.frameLength) {
-            guard samples[index].isFinite, abs(samples[index]) <= 1 else { throw CaptureFailure.invalidAudio }
+            guard samples[index].isFinite else { throw CaptureFailure.invalidAudio }
+            samples[index] = min(max(samples[index], -1), 1)
             energy += samples[index] * samples[index]
         }
         if output.frameLength > 0 {
