@@ -289,11 +289,12 @@ struct SettingsView: View {
     /// What a shortcut dictation shows while it works. The sample is the real
     /// view with made-up levels; it never listens.
     @ViewBuilder private var indicatorSettings: some View {
-        let compact = draft.indicatorStyle == .pill || draft.indicatorStyle == .orb
+        let compact = [.pill, .orb, .ovo].contains(draft.indicatorStyle)
         field("While dictating into an app, show") {
             Picker("Indicator", selection: $draft.indicatorStyle) {
                 Text("Pill").tag(IndicatorStyle.pill)
                 Text("Orb").tag(IndicatorStyle.orb)
+                Text("Ovo").tag(IndicatorStyle.ovo)
                 Text("Panel").tag(IndicatorStyle.panel)
                 Text("Menu bar").tag(IndicatorStyle.off)
             }.pickerStyle(.segmented).labelsHidden()
@@ -328,6 +329,7 @@ struct SettingsView: View {
         switch style {
         case .pill: return "One line: level, time and where the text goes."
         case .orb: return "Only the ring, following your voice."
+        case .ovo: return "Ovo, an egg that leans in to listen and hatches a check once the text is in."
         case .panel: return "The full panel, with Stop and Cancel buttons."
         case .off: return "No window. The menu bar ring turns red and follows your voice."
         }

@@ -81,6 +81,52 @@ final class IndicatorTests: XCTestCase {
                        "levels outside the display range are clamped")
     }
 
+    func testOvoLeansTowardTheVoiceCracksWhileWorkingAndHatchesWhenDone() {
+        func pose(_ glyph: IndicatorContent.Glyph, level: Float = 0, time: TimeInterval = 1, elapsed: TimeInterval = 0) -> OvoPose {
+            OvoPose(glyph: glyph, level: level, time: time, elapsed: elapsed, reduceMotion: false)
+        }
+        let quiet = pose(.recording, level: 0), loud = pose(.recording, level: 1)
+        XCTAssertGreaterThan(loud.tilt, quiet.tilt)
+        XCTAssertGreaterThan(loud.mouth, quiet.mouth)
+        XCTAssertGreaterThan(loud.stretch.width, 1)
+        XCTAssertLessThan(loud.stretch.height, 1)
+        XCTAssertEqual(quiet.hearing, 0)
+        XCTAssertEqual(loud.hearing, 1)
+        XCTAssertEqual(pose(.recording, level: 9), loud, "levels outside the display range are clamped")
+        XCTAssertFalse(loud.lidOpen)
+
+        XCTAssertEqual(pose(.working, elapsed: 0).crack, 0)
+        XCTAssertEqual(pose(.working, elapsed: 0.7).crack, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(pose(.working, elapsed: 5).crack, 1)
+        XCTAssertNotEqual(pose(.working, time: 1).tilt, pose(.working, time: 1.1).tilt, "it wobbles while the provider works")
+
+        let done = pose(.done, elapsed: 0.2)
+        XCTAssertTrue(done.lidOpen && done.happy)
+        XCTAssertEqual(done.lift, 7, accuracy: 0.0001, "the top of the hop")
+        XCTAssertEqual(pose(.done, elapsed: 1).lift, 0, accuracy: 0.0001, "and back down")
+        XCTAssertEqual(pose(.symbol("xmark")).badge, "xmark")
+        XCTAssertTrue(pose(.symbol("xmark")).eyesClosed)
+        XCTAssertNil(pose(.done).badge)
+    }
+
+    func testOvoHoldsStillUnderReduceMotionAndShowsTheVoiceOnlyInColor() {
+        func still(_ glyph: IndicatorContent.Glyph, level: Float = 0, time: TimeInterval = 0.05, elapsed: TimeInterval = 0) -> OvoPose {
+            OvoPose(glyph: glyph, level: level, time: time, elapsed: elapsed, reduceMotion: true)
+        }
+        let quiet = still(.recording, level: 0), loud = still(.recording, level: 1, time: 2.7)
+        for pose in [quiet, loud, still(.starting, time: 0.7), still(.working, time: 3.3), still(.done, elapsed: 0.2)] {
+            XCTAssertEqual(pose.tilt, 0)
+            XCTAssertEqual(pose.stretch, CGSize(width: 1, height: 1))
+            XCTAssertEqual(pose.lift, 0)
+            XCTAssertEqual(pose.eyeOpen, 1, "no blinking")
+        }
+        XCTAssertEqual(quiet.mouth, loud.mouth)
+        XCTAssertGreaterThan(loud.cheeks, quiet.cheeks)
+        XCTAssertGreaterThan(loud.hearing, quiet.hearing)
+        XCTAssertEqual(still(.working).crack, 1, "the crack is whole at once instead of running")
+        XCTAssertTrue(still(.done).lidOpen)
+    }
+
     func testTopPlacementCentresTheIndicatorUnderTheMenuBar() {
         // A 1440×900 display with a 25-point menu bar and a Dock on the left.
         let visible = CGRect(x: 70, y: 0, width: 1370, height: 875)
@@ -89,6 +135,8 @@ final class IndicatorTests: XCTestCase {
         XCTAssertEqual(frame.midX, 755)
         // The indicator's own top edge, inside the clear window.
         XCTAssertEqual(frame.maxY - IndicatorPlacement.margin, 875 - IndicatorPlacement.gap)
+        XCTAssertGreaterThanOrEqual(IndicatorPlacement.canvas.height, OvoGlyph.size + 2 * IndicatorPlacement.margin,
+                                    "the window has room for Ovo")
     }
 
     func testDeliveredIsShownOnceAndKeepsNothingOfTheTranscript() {

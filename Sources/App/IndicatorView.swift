@@ -129,8 +129,9 @@ struct RingGlyph: View {
 }
 
 /// The compact recording indicator: a pill (ring, short meter, timer and
-/// where the text is going) or an orb (the ring alone). It has no buttons; the
-/// shortcuts stop and cancel, and its window lets clicks through.
+/// where the text is going), an orb (the ring alone) or Ovo, the egg, on its
+/// own. It has no buttons; the shortcuts stop and cancel, and its window lets
+/// clicks through.
 @MainActor
 struct IndicatorView: View {
     let style: IndicatorStyle
@@ -143,6 +144,19 @@ struct IndicatorView: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
+        if style == .ovo {
+            // Drawn without a surface: the egg is the indicator. Under Reduce
+            // Motion each stage fades in as one still pose.
+            OvoGlyph(glyph: content.glyph, levels: levels).frame(width: OvoGlyph.size, height: OvoGlyph.size)
+                .id(reduceMotion ? content.glyph : nil).transition(.opacity)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(content.spoken)
+        } else {
+            compact
+        }
+    }
+
+    private var compact: some View {
         HStack(spacing: 9) {
             RingGlyph(glyph: content.glyph, levels: levels).frame(width: 26, height: 26)
                 .id(content.glyph).transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))

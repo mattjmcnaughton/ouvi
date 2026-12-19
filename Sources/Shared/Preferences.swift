@@ -13,9 +13,9 @@ public typealias HelperRun = @Sendable (_ arguments: [String], _ input: Data?,
                                         _ line: @escaping @Sendable (String) -> Void) async -> HelperExit
 
 
-/// How a shortcut dictation shows itself while it works: a pill or an orb
-/// (`IndicatorView`), the full panel, or only the menu bar ring.
-public enum IndicatorStyle: String, CaseIterable, Sendable { case pill, orb, panel, off }
+/// How a shortcut dictation shows itself while it works: a pill, an orb or
+/// Ovo the egg (`IndicatorView`), the full panel, or only the menu bar ring.
+public enum IndicatorStyle: String, CaseIterable, Sendable { case pill, orb, ovo, panel, off }
 
 /// The settings file as the backend reads it (`ouvi settings show`).
 public struct StoredSettings: Equatable, Sendable, Codable {
