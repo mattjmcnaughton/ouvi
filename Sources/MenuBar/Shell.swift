@@ -936,7 +936,7 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             switch updater.state {
             case .available: installUpdate()
             case .upToDate(let version):
-                alert("ouvi is up to date", "Version \(version) is the newest in ouvi’s Homebrew tap.")
+                alert("ouvi is up to date", "You have version \(version). ouvi’s Homebrew tap has nothing newer.")
             case .notHomebrew:
                 alert("ouvi updates through Homebrew",
                       "This copy of ouvi wasn’t installed with “brew install --cask mattjmcnaughton/tap/ouvi”, so ouvi can’t update it. If you built it from source, update with “git pull && just build && just install”.")
