@@ -7,11 +7,11 @@
 
 ouvi is a small menu bar dictation app for Apple silicon Macs. Click the ouvi ring in the menu bar (or hold ⌃⌥Space from any app), talk, and stop. Your words come back as editable text that you copy with one click. It sends audio to the speech-to-text provider you choose, either when you stop or live as you speak, and never saves recordings.
 
-![ouvi recording, streaming a live preview, transcribing, and copying the transcript on macOS 27 (left) and macOS 15 (right), with the menu bar ring turning red while recording and pulsing while transcribing](docs/media/demo.gif)
+[![ouvi dictating five sentences into TextEdit while a mascot listens under the menu bar: Ovo in Classic, the raccoon in Lagoon, the ghost and the yeti in Santa hats in Holiday, and the hippo in Yolk, each leaning in while recording, working while transcribing, and showing a check once the text lands](docs/media/mascots.gif)](docs/media/mascots.mp4)
 
-The demo shows the 0.1.1 release on macOS 27 with Liquid Glass (left) and macOS 15 Sequoia (right). Watch the ring in the menu bar: it turns red while ouvi records and pulses while it transcribes. Full-quality clips: [macOS 27](docs/media/demo-macos27.mp4), [macOS 15](docs/media/demo-macos15.mp4).
+The demo shows ouvi 1.4.0 dictating into TextEdit with the mascot indicator. Each mascot reacts to the voice while it records, works while the provider transcribes, and shows a check when the text is pasted in. The clip cycles through Ovo, the raccoon, the ghost, the yeti and the hippo, in the Classic, Lagoon, Holiday and Yolk color schemes. [Full-quality clip](docs/media/mascots.mp4). The 0.1.1 clips of the full panel are still here: [macOS 27](docs/media/demo-macos27.mp4), [macOS 15](docs/media/demo-macos15.mp4).
 
-> **How the demo was recorded.** The cloud Macs we recorded on have no working microphone, so the level meter stays flat. The app recorded that silent input and streamed it to a stand-in provider on the same Mac ([`Tests/demo_provider.py`](Tests/demo_provider.py)), which sends back a fixed sentence word by word. Everything else is the real app: microphone permission, capture, the helper's streaming connection, review, and copy. With a real microphone and a real provider, you'll see your own words.
+> **How the demo was recorded.** It was recorded on a cloud Mac with no microphone. macOS's `say` spoke each sentence into a loopback audio device, so the mascots react to real speech. The app sent that audio to a stand-in provider on the same Mac ([`Tests/demo_provider.py`](Tests/demo_provider.py)), which we set to return each sentence that was spoken; it never transcribes the audio. Everything else is the real app: capture, the helper, the indicator, and pasting into TextEdit. With a real provider, you'll see your own words.
 
 ## Install
 
