@@ -59,10 +59,12 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   field's value.
   `IndicatorView.swift` and `IndicatorPlacement.swift` are the compact
   recording indicator a shortcut dictation may show instead of the panel: a
-  pill or an orb built on the menu bar ring (`RingGlyph`, `RingBars`), under
-  the menu bar. `MenuBar/IndicatorPanel.swift` is its clear, click-through
-  window, which never becomes key. The `indicator_style` (`pill`, `orb`,
-  `panel`, `off`) and `indicator_for_record` settings choose it; the record
+  pill or an orb built on the menu bar ring (`RingGlyph`, `RingBars`), or
+  Ovo, an egg mascot (`OvoGlyph.swift`: SwiftUI shapes posed by `OvoPose`,
+  which holds every part still under Reduce Motion), under the menu bar.
+  `MenuBar/IndicatorPanel.swift` is its clear, click-through window, which
+  never becomes key. The `indicator_style` (`pill`, `orb`, `ovo`, `panel`,
+  `off`) and `indicator_for_record` settings choose it; the record
   shortcut keeps the panel unless `indicator_for_record` is on. The indicator
   has no controls and uses no Accessibility: review and issues always open
   the panel.
