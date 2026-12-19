@@ -14,6 +14,7 @@ struct SetupView: View {
     @State private var key = ""
     @FocusState private var focus: Field?
     @Environment(\.openURL) private var openURL
+    @Environment(\.theme) private var theme
 
     private enum Field { case address, key }
 
@@ -201,12 +202,12 @@ struct SetupView: View {
     }
 
     private func badge(_ symbol: String) -> some View {
-        Image(systemName: symbol).font(.system(size: 26)).foregroundStyle(voiceGradient)
+        Image(systemName: symbol).font(.system(size: 26)).foregroundStyle(theme.voice)
             .frame(width: 60, height: 60).background(.thinMaterial, in: Circle()).accessibilityHidden(true)
     }
 
     private func problem(_ text: String) -> some View {
-        Text(text).font(.callout).foregroundStyle(.orange).multilineTextAlignment(.center)
+        Text(text).font(.callout).foregroundStyle(theme.warning).multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
     }
 }

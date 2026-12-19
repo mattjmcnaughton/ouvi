@@ -71,15 +71,17 @@ struct OvoPose: Equatable {
 }
 
 /// Ovo, the egg that listens ("ovo" is egg, "ouvi" is I heard): an opt-in
-/// indicator style. It leans toward the voice while recording, wobbles while
+/// indicator style, drawn as the chosen `OvoStyle` (see EggStyles.swift for
+/// all but the classic egg described here). It leans toward the voice while recording, wobbles while
 /// a crack runs across it as the provider works, and pops its top once the
-/// text is in. Drawn in system colors, so it follows Dark Mode.
+/// text is in. Drawn in the system's ink and the theme's colors, so it follows Dark Mode.
 struct OvoGlyph: View {
     /// Its square, in points; the egg fills about four fifths of its height.
     static let size: CGFloat = 52
 
     let glyph: IndicatorContent.Glyph
     var levels: [Float] = []
+    var style = OvoStyle.classic
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// When the glyph last changed, for the crack and the hop.
     @State private var since: (glyph: IndicatorContent.Glyph, date: Date)?
@@ -88,10 +90,17 @@ struct OvoGlyph: View {
         let level = levels.last ?? 0
         TimelineView(.animation(paused: reduceMotion)) { timeline in
             let elapsed = since?.glyph == glyph ? timeline.date.timeIntervalSince(since?.date ?? timeline.date) : 0
-            let pose = OvoPose(glyph: glyph, level: level, time: timeline.date.timeIntervalSinceReferenceDate,
-                               elapsed: elapsed, reduceMotion: reduceMotion)
+            let time = timeline.date.timeIntervalSinceReferenceDate
             GeometryReader { proxy in
-                OvoDrawing(pose: pose, unit: min(proxy.size.width, proxy.size.height) / 100)
+                let unit = min(proxy.size.width, proxy.size.height) / 100
+                if style == .classic {
+                    OvoDrawing(pose: OvoPose(glyph: glyph, level: level, time: time, elapsed: elapsed, reduceMotion: reduceMotion),
+                               unit: unit)
+                } else {
+                    EggDrawing(style: style, glyph: glyph, unit: unit,
+                               pose: EggPose(style: style, glyph: glyph, levels: levels, time: time, elapsed: elapsed,
+                                             reduceMotion: reduceMotion))
+                }
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: level)
@@ -103,7 +112,7 @@ struct OvoGlyph: View {
 
 /// The egg's outline, its crack and the two halves it splits into, in a
 /// 100-unit square.
-private enum OvoGeometry {
+enum OvoGeometry {
     static let crackPoints: [CGPoint] = [(18, 52), (26, 47), (34, 55), (42, 47), (50, 55), (58, 47), (66, 55), (74, 47), (82, 52)]
         .map { CGPoint(x: $0.0, y: $0.1) }
 
@@ -155,7 +164,7 @@ private enum OvoGeometry {
     }()
 }
 
-private extension Path {
+extension Path {
     static func + (lhs: Path, rhs: Path) -> Path {
         var path = lhs
         path.addPath(rhs)
@@ -164,7 +173,7 @@ private extension Path {
 }
 
 /// A path in Ovo's 100-unit square, scaled to its frame.
-private struct UnitShape: Shape {
+struct UnitShape: Shape {
     let path: Path
     init(_ path: Path) { self.path = path }
 
@@ -177,6 +186,7 @@ private struct UnitShape: Shape {
 private struct OvoDrawing: View {
     let pose: OvoPose
     let unit: CGFloat
+    @Environment(\.theme) private var theme
 
     private var line: StrokeStyle { StrokeStyle(lineWidth: 3.5 * unit, lineCap: .round, lineJoin: .round) }
     private let shell = Color(nsColor: .textBackgroundColor)
@@ -186,7 +196,7 @@ private struct OvoDrawing: View {
     var body: some View {
         ZStack {
             UnitShape(OvoGeometry.hearing).stroke(.primary, style: line).opacity(pose.hearing)
-            UnitShape(OvoGeometry.check).stroke(.green, style: StrokeStyle(lineWidth: 6 * unit, lineCap: .round, lineJoin: .round))
+            UnitShape(OvoGeometry.check).stroke(theme.done, style: StrokeStyle(lineWidth: 6 * unit, lineCap: .round, lineJoin: .round))
                 .scaleEffect(pose.lidOpen ? 1 : 0.2, anchor: UnitPoint(x: 0.5, y: 0.38))
                 .opacity(pose.lidOpen ? 1 : 0)
             egg
@@ -218,7 +228,8 @@ private struct OvoDrawing: View {
             UnitShape(OvoGeometry.crack).trim(from: 0, to: pose.crack).stroke(.primary, style: line)
                 .opacity(pose.crack > 0 ? 1 : 0)
             ForEach([31.0, 69.0], id: \.self) { x in
-                Ellipse().fill(.red).frame(width: 10 * unit, height: 6 * unit).position(at(x, 71)).opacity(pose.cheeks)
+                Ellipse().fill(theme.recording).frame(width: 10 * unit, height: 6 * unit).position(at(x, 71))
+                    .opacity(pose.cheeks * theme.wash)
             }
             eyes
             Circle().fill(.primary).frame(width: 2 * pose.mouth * unit, height: 2 * pose.mouth * unit).position(at(50, 75))

@@ -1,13 +1,11 @@
 import SwiftUI
 
-private let iris = Color(red: 0.32, green: 0.28, blue: 0.86)
-private let spectrum: [Color] = [.cyan, .blue, iris, .purple, .pink]
-let voiceGradient = LinearGradient(colors: spectrum, startPoint: .leading, endPoint: .trailing)
-
 struct Brand: View {
+    @Environment(\.theme) private var theme
+
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "waveform").foregroundStyle(voiceGradient).accessibilityHidden(true)
+            Image(systemName: "waveform").foregroundStyle(theme.voice).accessibilityHidden(true)
             Text(Preferences.appName).tracking(-0.6)
         }.font(.system(size: 20, weight: .heavy, design: .rounded))
     }
@@ -17,6 +15,7 @@ struct Brand: View {
 /// It drifts slowly while on screen, and holds still with Reduce Motion.
 struct SoundRibbon: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.theme) private var theme
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
@@ -28,7 +27,7 @@ struct SoundRibbon: View {
 
     private func strands(drift: Double) -> some View {
         Canvas { context, size in
-            let stroke = GraphicsContext.Shading.linearGradient(Gradient(colors: spectrum),
+            let stroke = GraphicsContext.Shading.linearGradient(Gradient(colors: theme.spectrum),
                 startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0))
             for strand in 0...32 {
                 let phase = Double(strand) / 32
@@ -64,28 +63,59 @@ func action(_ title: String, icon: String? = nil, primary: Bool = false, action:
 }
 
 extension View {
-    @ViewBuilder func ouviButton(primary: Bool = false) -> some View {
+    func ouviButton(primary: Bool = false) -> some View { modifier(OuviButton(primary: primary)) }
+}
+
+/// Liquid Glass where macOS has it, the system material before; a primary
+/// button wears the theme's accent either way.
+private struct OuviButton: ViewModifier {
+    let primary: Bool
+    @Environment(\.theme) private var theme
+
+    @ViewBuilder func body(content: Content) -> some View {
         #if compiler(>=6.2)
         if #available(macOS 26, *) {
-            if primary { buttonStyle(.glassProminent).tint(iris) }
-            else { buttonStyle(.glass) }
-        } else { buttonStyle(MaterialButton(primary: primary)) }
+            // Prominent glass draws its label as light, so a dark label needs its own tinted glass.
+            if primary, theme.label != .white { content.buttonStyle(TintedGlassButton()) }
+            else if primary { content.buttonStyle(.glassProminent).tint(theme.accent) }
+            else { content.buttonStyle(.glass).tint(nil) }
+        } else { content.buttonStyle(MaterialButton(primary: primary)) }
         #else
-        buttonStyle(MaterialButton(primary: primary))
+        content.buttonStyle(MaterialButton(primary: primary))
         #endif
     }
 }
 
-private struct MaterialButton: ButtonStyle {
-    let primary: Bool
+#if compiler(>=6.2)
+@available(macOS 26, *)
+private struct TintedGlassButton: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.theme) private var theme
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .padding(5)
-            .foregroundStyle(primary ? Color.white : Color.primary)
+            .foregroundStyle(theme.label)
+            .contentShape(Capsule())
+            .contentShape(.focusEffect, Capsule())
+            .glassEffect(.regular.tint(theme.accent).interactive(), in: Capsule())
+            .brightness(configuration.isPressed ? -0.08 : 0)
+            .opacity(enabled ? 1 : 0.46)
+    }
+}
+#endif
+
+private struct MaterialButton: ButtonStyle {
+    let primary: Bool
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.theme) private var theme
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(5)
+            .foregroundStyle(primary ? theme.label : Color.primary)
             .background {
-                if primary { Capsule().fill(iris.gradient) }
+                if primary { Capsule().fill(theme.accent.gradient) }
                 else { Capsule().fill(.regularMaterial) }
             }
             .contentShape(Capsule())
@@ -101,10 +131,11 @@ private struct MaterialButton: ButtonStyle {
 struct LevelTrace: View {
     let levels: [Float]
     var height: CGFloat = 60
+    @Environment(\.theme) private var theme
 
     var body: some View {
         let empty = max(Presentation.levelCount - levels.count, 0)
-        voiceGradient.frame(height: height).mask {
+        theme.voice.frame(height: height).mask {
             HStack(spacing: 0) {
                 ForEach(0..<Presentation.levelCount, id: \.self) { index in
                     let level = index < empty ? 0 : CGFloat(levels[index - empty])

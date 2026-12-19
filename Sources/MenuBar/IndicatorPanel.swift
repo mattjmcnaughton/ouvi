@@ -34,9 +34,11 @@ final class IndicatorPanel {
         panel.contentView = host
     }
 
-    func show(_ style: IndicatorStyle, at placement: IndicatorPlacement) {
+    func show(_ style: IndicatorStyle, ovo: OvoStyle, theme: AppTheme, at placement: IndicatorPlacement) {
         generation += 1
         model.style = style
+        model.ovo = ovo
+        model.theme = theme
         model.alignment = placement.alignment
         panel.ignoresMouseEvents = style != .ovo
         panel.setFrame(placement.frame, display: false)

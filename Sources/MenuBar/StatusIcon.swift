@@ -2,10 +2,12 @@ import AppKit
 
 /// The menu-bar ring: the "o" of ouvi around the app icon's five voice bars.
 /// Idle it is a template image in the menu bar's ink; recording fills it in
-/// the system red with the bars cut out, like a record button, and with
-/// `levels` the bars follow the voice (`RingBars.heights`).
+/// the theme's recording color (`fill`, nil for the menu bar's ink) with the
+/// bars cut out, like a record button, and with `levels` the bars follow the
+/// voice (`RingBars.heights`).
 enum StatusIcon {
-    static func ring(recording: Bool, levels: [Float]? = nil, accessibilityDescription: String) -> NSImage {
+    static func ring(recording: Bool, levels: [Float]? = nil, fill: NSColor? = .systemRed,
+                     accessibilityDescription: String) -> NSImage {
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
             let heights = levels.map(RingBars.heights) ?? RingBars.profile
             let width: CGFloat = 1.55, gap: CGFloat = 1.05, tallest: CGFloat = 8.5
@@ -18,7 +20,7 @@ enum StatusIcon {
                 x += width + gap
             }
             if recording {
-                NSColor.systemRed.setFill()
+                (fill ?? .black).setFill()
                 NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1)).fill()
                 NSGraphicsContext.current?.compositingOperation = .destinationOut
                 bars.fill()
@@ -31,7 +33,7 @@ enum StatusIcon {
             }
             return true
         }
-        image.isTemplate = !recording
+        image.isTemplate = !recording || fill == nil
         image.accessibilityDescription = accessibilityDescription
         return image
     }

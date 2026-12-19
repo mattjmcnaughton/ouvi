@@ -50,10 +50,13 @@ final class PreferencesTests: XCTestCase {
                                                      "use_streaming", "postprocess", "cleanup_provider", "cleanup_base_url",
                                                      "cleanup_model", "post_processing_instructions", "save_transcripts", "transcripts_dir", "paste_shortcut",
                                                      "play_sounds",
-                                                     "indicator_style", "indicator_position", "indicator_for_record"])
+                                                     "indicator_style", "indicator_position", "indicator_for_record",
+                                                     "ovo_style", "theme"])
         XCTAssertEqual(object?["play_sounds"] as? Bool, true, "sounds are on unless turned off")
         XCTAssertEqual(object?["indicator_style"] as? String, "pill")
         XCTAssertEqual(object?["indicator_position"] as? String, "top", "under the menu bar unless moved")
+        XCTAssertEqual(object?["ovo_style"] as? String, "classic")
+        XCTAssertEqual(object?["theme"] as? String, "classic")
         XCTAssertEqual(object?["indicator_for_record"] as? Bool, false, "the record shortcut keeps the panel unless chosen")
         XCTAssertEqual(object?["postprocess"] as? Bool, false)
         XCTAssertEqual(object?["save_transcripts"] as? Bool, false)

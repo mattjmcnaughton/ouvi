@@ -124,9 +124,13 @@ def smoke(root, server):
     # The recording indicator's style and position are closed sets.
     save(b"config_invalid: settings", indicator_style="banner")
     save(b"config_invalid: settings", indicator_position="middle")
-    save(indicator_style="ovo", indicator_position="bottom_right", indicator_for_record=True)
+    save(b"config_invalid: settings", ovo_style="chick")
+    save(b"config_invalid: settings", theme="plaid")
+    save(indicator_style="ovo", indicator_position="bottom_right", indicator_for_record=True,
+         ovo_style="nest", theme="yolk")
     shown = json.loads(run(helper, "settings", "show"))["settings"]
     assert (shown["indicator_style"], shown["indicator_position"], shown["indicator_for_record"]) == ("ovo", "bottom_right", True)
+    assert (shown["ovo_style"], shown["theme"]) == ("nest", "yolk")
     save()
     run(helper, "postprocess", data=b"off", error=b"configuration")
     config = root / "config/ouvi/config.json"

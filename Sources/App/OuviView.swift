@@ -49,6 +49,8 @@ public struct OuviView: View {
     private var pageHeightLimit: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.openURL) private var openURL
+    /// The saved theme; the surface paints everything in it with these colors.
+    private var theme: Theme { Theme(preferences.settings?.appTheme ?? .classic) }
     private var reduceMotion: Bool { systemReduceMotion || !animateActivity }
     public init(presentation: Presentation, animateActivity: Bool = true, clock: Date? = nil,
                 preferences: Preferences, setup: Setup? = nil, loginItem: LoginItem? = nil,
@@ -134,6 +136,7 @@ public struct OuviView: View {
         .padding(20)
         .frame(width: Self.width)
         .background(Color(nsColor: .windowBackgroundColor).opacity(0.48))
+        .themed(preferences.settings?.appTheme ?? .classic)
         .onExitCommand {
             if !idle && presentation.stage != .fallback { cancel() }
             else if preferences.showingSettings { preferences.close() }
@@ -236,8 +239,8 @@ public struct OuviView: View {
         let streaming = preferences.settings?.useStreaming == true
         HStack(spacing: 9) {
             if listening {
-                Circle().fill(.red).frame(width: 9, height: 9).padding(4)
-                    .background(.red.opacity(0.14), in: Circle()).opacity(open ? 1 : 0.35).accessibilityHidden(true)
+                Circle().fill(theme.recording).frame(width: 9, height: 9).padding(4)
+                    .background(theme.recording.opacity(0.14), in: Circle()).opacity(open ? 1 : 0.35).accessibilityHidden(true)
             } else if !reduceMotion {
                 ProgressView().controlSize(.small).frame(width: 17, height: 17)
             }
@@ -368,7 +371,7 @@ public struct OuviView: View {
 
     private func message(_ text: String, symbol: String, detail: String) -> some View {
         VStack(spacing: 10) {
-            Image(systemName: symbol).font(.system(size: 24)).foregroundStyle(.orange)
+            Image(systemName: symbol).font(.system(size: 24)).foregroundStyle(theme.warning)
                 .frame(width: 52, height: 52).background(.thinMaterial, in: Circle()).accessibilityHidden(true)
             title(text)
             caption(detail).padding(.horizontal, 12)

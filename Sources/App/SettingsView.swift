@@ -74,6 +74,8 @@ struct SettingsView: View {
         var playSounds: Bool
         var indicatorStyle = IndicatorStyle.pill
         var indicatorPosition = IndicatorPosition.top
+        var ovo = OvoStyle.classic
+        var theme = AppTheme.classic
         var indicatorForRecord = false
         /// Other… chosen in the model menu, before a name is typed.
         var otherModel = false
@@ -108,6 +110,8 @@ struct SettingsView: View {
             playSounds = stored?.playSounds ?? true
             indicatorStyle = stored.flatMap { IndicatorStyle(rawValue: $0.indicatorStyle) } ?? .pill
             indicatorPosition = stored.flatMap { IndicatorPosition(rawValue: $0.indicatorPosition) } ?? .top
+            ovo = stored?.ovoEgg ?? .classic
+            theme = stored?.appTheme ?? .classic
             indicatorForRecord = stored?.indicatorForRecord ?? false
         }
 
@@ -136,6 +140,8 @@ struct SettingsView: View {
             result.playSounds = playSounds
             result.indicatorStyle = indicatorStyle.rawValue
             result.indicatorPosition = indicatorPosition.rawValue
+            result.ovoStyle = ovo.rawValue
+            result.theme = theme.rawValue
             result.indicatorForRecord = indicatorForRecord
             return result
         }
@@ -217,6 +223,8 @@ struct SettingsView: View {
 
     /// The file exists but does not load: saving replaces it, and says so.
     private var replacing: Bool { preferences.settingsExist && preferences.settings == nil }
+    /// The colors being chosen, previewed before they are saved.
+    private var colors: Theme { Theme(draft.theme) }
 
     var body: some View {
         if browsing {
@@ -247,6 +255,17 @@ struct SettingsView: View {
                         if let loginItem { login(loginItem) }
                         Toggle(isOn: $draft.playSounds) { HStack { Text("Play sounds when recording starts and stops"); Spacer() } }
                             .toggleStyle(.switch)
+                        HStack {
+                            Text("Colors")
+                            Spacer()
+                            Picker("Colors", selection: $draft.theme) {
+                                Text("Classic").tag(AppTheme.classic)
+                                Text("Monochrome").tag(AppTheme.monochrome)
+                                Text("System accent").tag(AppTheme.system)
+                                Text("Lagoon").tag(AppTheme.lagoon)
+                                Text("Yolk").tag(AppTheme.yolk)
+                            }.labelsHidden().fixedSize()
+                        }
                         Divider()
                         indicatorSettings
                         Divider()
@@ -283,6 +302,8 @@ struct SettingsView: View {
                 .disabled(!draft.transcriptionReady || !draft.shortcutsValid || !preferences.hasHelper || enteringKey)
             }.disabled(preferences.saving || preferences.changingKey)
         }
+        // Previews the theme being chosen before it is saved.
+        .themed(draft.theme)
         .onAppear { if let loginItem { loginStatus = loginItem.status() } }
         .onChange(of: preferences.settingsRevision) { draft = Draft(preferences.settings) }
         .onChange(of: section) { enteringKey = false; newKey = "" }
@@ -305,13 +326,27 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 8) {
             if compact, let sample = IndicatorContent(stage: .recording, destination: "Notes") {
                 IndicatorView(style: draft.indicatorStyle, content: sample, levels: Self.sampleLevels,
-                              started: Date(timeIntervalSinceReferenceDate: 0), clock: Date(timeIntervalSinceReferenceDate: 7))
+                              started: Date(timeIntervalSinceReferenceDate: 0), clock: Date(timeIntervalSinceReferenceDate: 7),
+                              ovo: draft.ovo)
                     .accessibilityHidden(true)
             } else if draft.indicatorStyle == .off {
                 RingGlyph(glyph: .recording, levels: Self.sampleLevels).frame(width: 18, height: 18)
             }
             Text(Self.indicatorNote(draft.indicatorStyle)).font(.callout).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+        if draft.indicatorStyle == .ovo {
+            HStack {
+                Text("Egg")
+                Spacer()
+                Picker("Egg", selection: $draft.ovo) {
+                    Text("Ovo").tag(OvoStyle.classic)
+                    Text("Voice bars").tag(OvoStyle.bars)
+                    Text("Headphones").tag(OvoStyle.headphones)
+                    Text("Nest").tag(OvoStyle.nest)
+                    Text("Smiling O").tag(OvoStyle.smile)
+                }.labelsHidden().fixedSize()
+            }
         }
         if compact {
             HStack {
@@ -516,7 +551,7 @@ struct SettingsView: View {
             HStack(spacing: 8) {
                 Text(file.lastPathComponent).font(.system(size: 11, design: .monospaced)).lineLimit(1)
                     .truncationMode(.middle).help(file.path)
-                Text(status.text).font(.system(size: 11)).foregroundStyle(status.warning ? Color.orange : Color.secondary)
+                Text(status.text).font(.system(size: 11)).foregroundStyle(status.warning ? colors.warning : Color.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Button("Edit file…") { editInstructions(file, mode: mode) }.controlSize(.small).fixedSize()
@@ -579,7 +614,7 @@ struct SettingsView: View {
     @ViewBuilder private func vocabularyControl(_ preset: ProviderPreset?) -> some View {
         Toggle(isOn: $draft.sendVocabulary) { HStack { Text("Send vocabulary to provider"); Spacer() } }.toggleStyle(.switch)
         if let note = vocabularyNote(draft.suggestion(preset)) {
-            Text(note.text).font(.system(size: 11)).foregroundStyle(note.warning ? Color.orange : Color.secondary)
+            Text(note.text).font(.system(size: 11)).foregroundStyle(note.warning ? colors.warning : Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -713,7 +748,7 @@ struct SettingsView: View {
             }
         }
         if let failure = preferences.keyFailure {
-            Text(Preferences.explain(failure)).font(.system(size: 11)).foregroundStyle(.orange)
+            Text(Preferences.explain(failure)).font(.system(size: 11)).foregroundStyle(colors.warning)
         }
     }
 
@@ -734,13 +769,13 @@ struct SettingsView: View {
                 shortcutRow("Dismiss", placeholder: Shortcut.defaultDismiss, text: $draft.dismissShortcut)
                 if draft.shortcutsConflict {
                     Text("Each shortcut needs a different chord.")
-                        .font(.system(size: 11)).foregroundStyle(.orange)
+                        .font(.system(size: 11)).foregroundStyle(colors.warning)
                 }
                 Text("Combine cmd, ctrl, option or shift with a key, like cmd+shift+c. Use cmd to avoid Vim conflicts.")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let issue = preferences.shortcutIssue {
-                    Text(issue).font(.system(size: 11)).foregroundStyle(.orange)
+                    Text(issue).font(.system(size: 11)).foregroundStyle(colors.warning)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -764,7 +799,7 @@ struct SettingsView: View {
                 HStack(spacing: 8) {
                     Label(accessibilityAllowed ? "Accessibility allowed" : "Needs Accessibility",
                           systemImage: accessibilityAllowed ? "checkmark.shield" : "exclamationmark.shield")
-                        .font(.system(size: 12, weight: .medium)).foregroundStyle(accessibilityAllowed ? Color.secondary : Color.orange)
+                        .font(.system(size: 12, weight: .medium)).foregroundStyle(accessibilityAllowed ? Color.secondary : colors.warning)
                     Spacer(minLength: 0)
                     if !accessibilityAllowed {
                         Button("Allow…") {
@@ -795,7 +830,7 @@ struct SettingsView: View {
                 .accessibilityLabel("\(label) shortcut")
             Text(parsed?.display ?? "Not valid")
                 .font(.system(size: 12, weight: parsed == nil ? .regular : .medium))
-                .foregroundStyle(parsed == nil ? Color.orange : Color.secondary)
+                .foregroundStyle(parsed == nil ? colors.warning : Color.secondary)
                 .lineLimit(1).fixedSize().frame(minWidth: 64, alignment: .leading)
                 .accessibilityLabel(parsed.map { "\(label) shortcut is \($0.display)" } ?? "\(label) shortcut is not valid")
         }
@@ -831,7 +866,7 @@ struct SettingsView: View {
                 }
             }
             if loginFailed {
-                Text("Open at login could not be changed.").font(.system(size: 11)).foregroundStyle(.orange)
+                Text("Open at login could not be changed.").font(.system(size: 11)).foregroundStyle(colors.warning)
             }
         }
     }
@@ -843,7 +878,7 @@ struct SettingsView: View {
                 Text("Saving…").font(.system(size: 12, weight: .medium))
             }
         } else if let failure = preferences.saveFailure {
-            Text(Self.explain(failure)).font(.system(size: 11)).foregroundStyle(.orange)
+            Text(Self.explain(failure)).font(.system(size: 11)).foregroundStyle(colors.warning)
                 .fixedSize(horizontal: false, vertical: true)
         } else if section != .shortcuts && !draft.shortcutsValid {
             Text("Check the Shortcuts tab for invalid or repeated keys.").font(.callout)

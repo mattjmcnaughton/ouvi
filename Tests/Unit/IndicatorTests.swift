@@ -127,6 +127,67 @@ final class IndicatorTests: XCTestCase {
         XCTAssertTrue(still(.done).lidOpen)
     }
 
+    func testEggStylesFollowTheVoiceAndMarkEachStage() {
+        func pose(_ style: OvoStyle, _ glyph: IndicatorContent.Glyph, levels: [Float] = [], time: TimeInterval = 1,
+                  elapsed: TimeInterval = 0) -> EggPose {
+            EggPose(style: style, glyph: glyph, levels: levels, time: time, elapsed: elapsed, reduceMotion: false)
+        }
+        // The newest level drives the middle strip, older ones the strips beside it.
+        let bars = pose(.bars, .recording, levels: [0.2, 0, 1])
+        XCTAssertEqual(bars.strips[2], 1, accuracy: 0.0001)
+        XCTAssertLessThan(bars.strips[1], bars.strips[0], "the silent level sits beside the newest one")
+        XCTAssertEqual(pose(.bars, .recording, levels: [9]), pose(.bars, .recording, levels: [1]), "levels are clamped")
+        XCTAssertEqual(pose(.bars, .working, time: 1).tilt, 0, "the bars ripple instead of swaying")
+        XCTAssertNotEqual(pose(.bars, .working, time: 1).strips, pose(.bars, .working, time: 1.1).strips)
+        XCTAssertNotEqual(pose(.headphones, .working, time: 1).tilt, 0, "the others sway like Ovo")
+        XCTAssertEqual(pose(.bars, .done, elapsed: 0).closed, 0)
+        XCTAssertEqual(pose(.bars, .done, elapsed: 0.5).closed, 1, "the strips close into a whole egg")
+        XCTAssertEqual(pose(.bars, .done).strips, [1, 1, 1, 1, 1])
+
+        let quiet = pose(.headphones, .recording, levels: [0]), loud = pose(.headphones, .recording, levels: [1])
+        XCTAssertGreaterThan(loud.cups[0].width, quiet.cups[0].width)
+        XCTAssertGreaterThan(pose(.smile, .recording, levels: [1]).mouth, pose(.smile, .recording, levels: [0]).mouth)
+        XCTAssertGreaterThan(pose(.smile, .recording, levels: [1]).blush, pose(.smile, .recording, levels: [0]).blush)
+
+        XCTAssertEqual(pose(.nest, .starting).sink, 20, accuracy: 2, "it peeks out of the ring while starting")
+        XCTAssertLessThan(pose(.nest, .recording, levels: [1]).sink, pose(.nest, .recording, levels: [0]).sink,
+                          "and rises with the voice")
+        XCTAssertEqual(pose(.nest, .done, elapsed: 0.2).sink, -8, accuracy: 0.0001, "the top of the hop")
+        XCTAssertEqual(pose(.nest, .done, elapsed: 0.2).lift, 0, "the ring itself stays put")
+        XCTAssertNotNil(pose(.nest, .working).arc)
+        XCTAssertNil(pose(.nest, .recording).arc)
+        XCTAssertEqual(pose(.smile, .symbol("xmark")).badge, "xmark")
+    }
+
+    func testEggStylesHoldStillUnderReduceMotionAndShowTheVoiceOnlyInOpacity() {
+        func still(_ style: OvoStyle, _ glyph: IndicatorContent.Glyph, levels: [Float] = [], time: TimeInterval = 0.05,
+                   elapsed: TimeInterval = 0) -> EggPose {
+            EggPose(style: style, glyph: glyph, levels: levels, time: time, elapsed: elapsed, reduceMotion: true)
+        }
+        let glyphs: [IndicatorContent.Glyph] = [.starting, .recording, .working, .done, .symbol("xmark")]
+        for style in OvoStyle.allCases where style != .classic {
+            for glyph in glyphs {
+                let early = still(style, glyph, levels: [0], time: 0.05, elapsed: 0)
+                let late = still(style, glyph, levels: [0], time: 2.71, elapsed: 0.2)
+                XCTAssertEqual(early, late, "\(style) holds one pose while \(glyph)")
+                XCTAssertEqual(early.tilt, 0)
+                XCTAssertEqual(early.stretch, CGSize(width: 1, height: 1))
+                XCTAssertEqual(early.lift, 0)
+                XCTAssertEqual(early.eyeOpen, 1, "no blinking")
+                XCTAssertEqual(early.glance, 0)
+                XCTAssertEqual(early.cups, [CGSize(width: 1, height: 1), CGSize(width: 1, height: 1)])
+            }
+            let quiet = still(style, .recording, levels: [0]), loud = still(style, .recording, levels: [1, 1, 1])
+            XCTAssertEqual(quiet.strips, loud.strips)
+            XCTAssertEqual(quiet.mouth, loud.mouth)
+            XCTAssertEqual(quiet.sink, loud.sink)
+            XCTAssertGreaterThan(loud.stripOpacity[2], quiet.stripOpacity[2])
+            XCTAssertGreaterThan(loud.cupOpacity, quiet.cupOpacity)
+            XCTAssertGreaterThan(loud.ring, quiet.ring)
+        }
+        XCTAssertEqual(still(.bars, .done).closed, 1, "the strips are whole at once")
+    }
+
     func testPlacementPutsTheIndicatorAgainstTheChosenEdgesOfTheVisibleScreen() {
         // A 1440×900 display with a 25-point menu bar and a 70-point Dock on the left.
         let visible = CGRect(x: 70, y: 0, width: 1370, height: 875)

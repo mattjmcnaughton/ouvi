@@ -69,6 +69,7 @@ struct RingGlyph: View {
     let glyph: IndicatorContent.Glyph
     var levels: [Float] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.theme) private var theme
 
     var body: some View {
         GeometryReader { proxy in
@@ -81,7 +82,7 @@ struct RingGlyph: View {
                     bars(RingBars.profile, unit).opacity(0.45)
                 case .recording:
                     ZStack {
-                        Circle().fill(.red).padding(unit)
+                        Circle().fill(theme.recording).padding(unit)
                         // Cut out, as in the menu bar: what is behind shows through.
                         bars(reduceMotion ? RingBars.profile : RingBars.heights(levels: levels), unit)
                             .blendMode(.destinationOut)
@@ -100,7 +101,7 @@ struct RingGlyph: View {
                     bars(RingBars.profile.map { $0 * 0.55 }, unit).opacity(0.6)
                 case .done:
                     ZStack {
-                        Circle().fill(.green).padding(unit)
+                        Circle().fill(theme.done).padding(unit)
                         Image(systemName: "checkmark").font(.system(size: 8.5 * unit, weight: .bold))
                             .blendMode(.destinationOut)
                     }
@@ -142,6 +143,8 @@ struct IndicatorView: View {
     var clock: Date?
     /// Opens the full panel when Ovo is clicked; nil in previews.
     var expand: (() -> Void)?
+    /// Which egg Ovo draws.
+    var ovo = OvoStyle.classic
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -149,7 +152,7 @@ struct IndicatorView: View {
         if style == .ovo {
             // Drawn without a surface: the egg is the indicator. Under Reduce
             // Motion each stage fades in as one still pose.
-            let ovo = OvoGlyph(glyph: content.glyph, levels: levels).frame(width: OvoGlyph.size, height: OvoGlyph.size)
+            let ovo = OvoGlyph(glyph: content.glyph, levels: levels, style: ovo).frame(width: OvoGlyph.size, height: OvoGlyph.size)
                 .id(reduceMotion ? content.glyph : nil).transition(.opacity)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(content.spoken)
@@ -256,6 +259,8 @@ private struct BehindWindowMaterial: NSViewRepresentable {
 @MainActor
 final class IndicatorModel: ObservableObject {
     @Published var style = IndicatorStyle.pill
+    @Published var ovo = OvoStyle.classic
+    @Published var theme = AppTheme.classic
     /// Where the indicator sits inside its clear window.
     @Published var alignment = Alignment.top
     @Published var shown = false
@@ -280,7 +285,7 @@ struct IndicatorHost: View {
             Color.clear
             if model.shown, let content = current ?? last {
                 IndicatorView(style: model.style, content: content, levels: presentation.levels,
-                              started: presentation.recordingStarted, expand: expand)
+                              started: presentation.recordingStarted, expand: expand, ovo: model.ovo)
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.8).combined(with: .opacity))
             }
         }
@@ -289,10 +294,13 @@ struct IndicatorHost: View {
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.28), value: model.shown)
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.28), value: current)
         .onChange(of: current, initial: true) { if let current { last = current } }
+        .themed(model.theme)
     }
 }
 
 extension StoredSettings {
+    var ovoEgg: OvoStyle { OvoStyle(rawValue: ovoStyle) ?? .classic }
+
     /// What a shortcut dictation shows while it works. The record shortcut
     /// keeps the full panel unless the indicator was chosen for it too.
     func indicator(intoApp: Bool) -> IndicatorStyle {

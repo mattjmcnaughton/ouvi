@@ -247,7 +247,7 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         let name = synthetic ? "ouvi synthetic demo" : Preferences.appName
         statusItem.button?.image = symbol.map { NSImage(systemSymbolName: $0, accessibilityDescription: name) }
-            ?? StatusIcon.ring(recording: stage == .recording, accessibilityDescription: name)
+            ?? StatusIcon.ring(recording: stage == .recording, fill: ringFill, accessibilityDescription: name)
         pulseStatusItem(stage == .transcribing || stage == .cleaning)
         statusState = state
         labelStatusItem()
@@ -455,14 +455,14 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 // The microphone is open before the helper admits the request,
                 // and the menu bar says so as the panel and the indicator do.
                 if presentation.stage == .awaitingAdmission {
-                    statusItem.button?.image = StatusIcon.ring(recording: true, accessibilityDescription: Preferences.appName)
+                    statusItem.button?.image = StatusIcon.ring(recording: true, fill: ringFill, accessibilityDescription: Preferences.appName)
                 }
             }
         // The menu bar ring's bars follow the voice, as the indicator's do.
         levelObserver = presentation.$levels.receive(on: DispatchQueue.main).sink { [weak self] levels in
             guard let self, presentation.stage == .recording,
                   !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-            statusItem.button?.image = StatusIcon.ring(recording: true, levels: levels,
+            statusItem.button?.image = StatusIcon.ring(recording: true, levels: levels, fill: ringFill,
                                                        accessibilityDescription: Preferences.appName)
         }
         copyObserver = presentation.$copied.receive(on: DispatchQueue.main).sink { [weak self] copied in
@@ -736,6 +736,9 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
+    /// The menu bar ring's recording fill in the saved theme.
+    private var ringFill: NSColor? { Theme(preferences.settings?.appTheme ?? .classic).recordingRing }
+
     /// Where the settings put it, on the screen with the pointer: under the
     /// menu bar unless moved to a side or corner.
     private func showIndicator(_ style: IndicatorStyle) {
@@ -746,7 +749,8 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         // Full screen hides the menu bar; stay below a notch all the same.
         visible.size.height = min(visible.maxY, screen.frame.maxY - screen.safeAreaInsets.top) - visible.minY
         let position = preferences.settings.flatMap { IndicatorPosition(rawValue: $0.indicatorPosition) } ?? .top
-        indicator.show(style, at: .at(position, canvas: IndicatorPlacement.canvas(for: style), visible: visible))
+        indicator.show(style, ovo: preferences.settings?.ovoEgg ?? .classic, theme: preferences.settings?.appTheme ?? .classic,
+                       at: .at(position, canvas: IndicatorPlacement.canvas(for: style), visible: visible))
     }
 
     /// Ovo was clicked: the same request carries on in the full panel, with

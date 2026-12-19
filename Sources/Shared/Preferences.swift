@@ -24,6 +24,36 @@ public enum IndicatorPosition: String, CaseIterable, Sendable {
     case bottomLeft = "bottom_left", bottom, bottomRight = "bottom_right"
 }
 
+/// Which egg the Ovo indicator draws. Every one has the same states and
+/// Reduce Motion behavior (`OvoPose`).
+public enum OvoStyle: String, CaseIterable, Sendable {
+    /// Ovo as first drawn: an outlined egg with a face.
+    case classic
+    /// The egg cut into the app icon's five voice bars.
+    case bars
+    /// An outlined egg with closed eyes and headphones.
+    case headphones
+    /// A filled egg inside the menu bar ring.
+    case nest
+    /// A bold outlined egg with a smile: the "o" of ouvi.
+    case smile
+}
+
+/// The app's color theme, for every surface (`Theme`). Monochrome draws in
+/// the system's ink and grays only, for anyone who wants no color at all.
+public enum AppTheme: String, CaseIterable, Sendable {
+    /// ouvi's own iris and voice gradient, red while recording, green when done.
+    case classic
+    /// No color: the system's ink everywhere.
+    case monochrome
+    /// The Mac's accent color, with the system red and green.
+    case system
+    /// Teal, with a mint-to-blue voice.
+    case lagoon
+    /// Orange, with a yellow-to-orange voice.
+    case yolk
+}
+
 /// The settings file as the backend reads it (`ouvi settings show`).
 public struct StoredSettings: Equatable, Sendable, Codable {
     /// Retained for decoding so the helper can reject local configurations.
@@ -67,6 +97,10 @@ public struct StoredSettings: Equatable, Sendable, Codable {
     public var indicatorPosition = IndicatorPosition.top.rawValue
     /// The record shortcut uses the indicator too, until review opens.
     public var indicatorForRecord = false
+    /// An `OvoStyle`, for the Ovo indicator.
+    public var ovoStyle = OvoStyle.classic.rawValue
+    /// An `AppTheme`, for the whole app.
+    public var theme = AppTheme.classic.rawValue
 
     public var external: Bool { transcriptionMode == "external" }
 
@@ -89,7 +123,7 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         case copyShortcut, dismissShortcut, transcriptionMode, provider, baseUrl, externalModel, sendVocabulary
         case useStreaming, saveTranscripts, transcriptsDir, postprocess, cleanupProvider, cleanupBaseUrl, cleanupModel, pasteShortcut
         case playSounds
-        case indicatorStyle, indicatorPosition, indicatorForRecord
+        case indicatorStyle, indicatorPosition, indicatorForRecord, ovoStyle, theme
         case postProcessingInstructions
     }
 
@@ -123,6 +157,8 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         indicatorPosition = try values.decodeIfPresent(String.self, forKey: .indicatorPosition)
             ?? IndicatorPosition.top.rawValue
         indicatorForRecord = try values.decodeIfPresent(Bool.self, forKey: .indicatorForRecord) ?? false
+        ovoStyle = try values.decodeIfPresent(String.self, forKey: .ovoStyle) ?? OvoStyle.classic.rawValue
+        theme = try values.decodeIfPresent(String.self, forKey: .theme) ?? AppTheme.classic.rawValue
     }
 
     /// A missing `model_id` keeps the file's; a null `base_url` or
@@ -155,6 +191,8 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         try values.encode(indicatorStyle, forKey: .indicatorStyle)
         try values.encode(indicatorPosition, forKey: .indicatorPosition)
         try values.encode(indicatorForRecord, forKey: .indicatorForRecord)
+        try values.encode(ovoStyle, forKey: .ovoStyle)
+        try values.encode(theme, forKey: .theme)
     }
 
     /// Every configured shortcut: the four always present, then the paste one when on.
