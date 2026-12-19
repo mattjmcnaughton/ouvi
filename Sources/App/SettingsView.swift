@@ -82,6 +82,7 @@ struct SettingsView: View {
         var ovo = OvoStyle.classic
         var theme = AppTheme.classic
         var indicatorForRecord = false
+        var checkForUpdates = false
         /// Other… chosen in the model menu, before a name is typed.
         var otherModel = false
         /// Endpoints and models typed for providers left this session, so
@@ -120,6 +121,7 @@ struct SettingsView: View {
             ovo = stored?.ovoEgg ?? .classic
             theme = stored?.appTheme ?? .classic
             indicatorForRecord = stored?.indicatorForRecord ?? false
+            checkForUpdates = stored?.checkForUpdates ?? false
         }
 
         var stored: StoredSettings {
@@ -152,6 +154,7 @@ struct SettingsView: View {
             result.ovoStyle = ovo.rawValue
             result.theme = theme.rawValue
             result.indicatorForRecord = indicatorForRecord
+            result.checkForUpdates = checkForUpdates
             return result
         }
 
@@ -269,6 +272,10 @@ struct SettingsView: View {
                         if let loginItem { login(loginItem) }
                         Toggle(isOn: $draft.playSounds) { HStack { Text("Play sounds when recording starts and stops"); Spacer() } }
                             .toggleStyle(.switch)
+                        Toggle(isOn: $draft.checkForUpdates) { HStack { Text("Check for updates daily"); Spacer() } }
+                            .toggleStyle(.switch)
+                        Text("Asks ouvi’s Homebrew tap on GitHub for the newest version. Updates install with Homebrew, so they need ouvi installed from its cask.")
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         HStack {
                             Text("Colors")
                             Spacer()

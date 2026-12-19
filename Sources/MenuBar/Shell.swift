@@ -50,6 +50,10 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// The synthetic demo never reads credentials or settings.
     private lazy var preferences = Preferences(run: synthetic || !FileManager.default.isExecutableFile(atPath: helper.path)
         ? nil : Preferences.helper(helper), log: appLog)
+    /// Updates through the Homebrew cask; the synthetic demo never checks.
+    private lazy var updater = Updater(run: synthetic || !FileManager.default.isExecutableFile(atPath: helper.path)
+        ? nil : Preferences.helper(helper), log: appLog)
+    private var updateObserver: AnyCancellable?
     private var pageObserver: AnyCancellable?
     /// The one hosted surface. It lives in the popover, or in the shortcut
     /// panel while a shortcut-started request is shown there; never both.
@@ -138,7 +142,8 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                       }, cancel: { [weak self] in
                           guard let self else { return }
                           if synthetic { presentation.cancel() } else { dictation.cancel() }
-                      }, copy: Self.copy)
+                      }, copy: Self.copy,
+                      installUpdate: { [weak self] in self?.installUpdate() })
         )
         // The popover takes its size from the view through preferredContentSize,
         // which keeps it attached to the menu-bar item as states change height.
@@ -223,9 +228,11 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func labelStatusItem() {
         let settings = preferences.settings
         let external = settings.map { " Audio goes to \(providerName($0.provider))\($0.useStreaming ? " as you speak" : " when you stop")." } ?? ""
-        statusItem.button?.setAccessibilityValue(statusState + external)
+        let update = updater.latest.map { " ouvi \($0) is available: right-click to install it." }
+            ?? " Right-click to check for updates or quit."
+        statusItem.button?.setAccessibilityValue(statusState + external + (updater.latest.map { " ouvi \($0) is available." } ?? ""))
         statusItem.button?.toolTip = synthetic ? "ouvi synthetic demo: \(statusState). Right-click for demo controls."
-            : "\(Preferences.appName): \(statusState).\(external) Right-click to quit."
+            : "\(Preferences.appName): \(statusState).\(external)\(update)"
     }
 
     private func reflect(_ stage: DemoStage) {
@@ -247,7 +254,8 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         let name = synthetic ? "ouvi synthetic demo" : Preferences.appName
         statusItem.button?.image = symbol.map { NSImage(systemSymbolName: $0, accessibilityDescription: name) }
-            ?? StatusIcon.ring(recording: stage == .recording, fill: ringFill, accessibilityDescription: name)
+            ?? StatusIcon.ring(recording: stage == .recording, fill: ringFill, badge: updater.latest != nil && stage != .recording,
+                               accessibilityDescription: name)
         pulseStatusItem(stage == .transcribing || stage == .cleaning)
         statusState = state
         labelStatusItem()
@@ -298,6 +306,19 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 NSApp.activate(ignoringOtherApps: true)
             } else if let button = statusItem.button {
                 let menu = NSMenu()
+                let update: NSMenuItem
+                switch updater.state {
+                case .available(_, let latest):
+                    update = menu.addItem(withTitle: "Install ouvi \(latest)…", action: #selector(installUpdate), keyEquivalent: "")
+                case .installing(let latest):
+                    update = menu.addItem(withTitle: "Installing ouvi \(latest)…", action: nil, keyEquivalent: "")
+                case .checking:
+                    update = menu.addItem(withTitle: "Checking for Updates…", action: nil, keyEquivalent: "")
+                default:
+                    update = menu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+                }
+                update.target = self
+                menu.addItem(.separator())
                 let quit = menu.addItem(withTitle: "Quit \(Preferences.appName)", action: #selector(ShellDelegate.quit), keyEquivalent: "")
                 quit.target = self
                 menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.minY), in: button)
@@ -445,7 +466,9 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 applyShortcuts(preferences.settings)
                 labelStatusItem()
                 checkSetup()
+                updater.schedule(preferences.settings?.checkForUpdates == true)
             }
+        updateObserver = updater.$state.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.reflectUpdate() }
         keysObserver = preferences.$apiKeys.dropFirst().receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.checkSetup() }
         listeningObserver = presentation.$recordingStarted.compactMap { $0 }.receive(on: DispatchQueue.main)
@@ -892,6 +915,83 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     @objc private func quit() { NSApp.terminate(nil) }
+
+    // MARK: Updates through Homebrew
+
+    /// The ring's dot, the tooltip and the popover's offer follow the updater.
+    private func reflectUpdate() {
+        labelStatusItem()
+        surface.rootView = surface.rootView.offeringUpdate(updater.latest)
+        var installing = false
+        if case .installing = updater.state { installing = true }
+        guard [.ready, .cancelled, .noSpeech].contains(presentation.stage) else { return }
+        statusItem.button?.image = StatusIcon.ring(recording: false, badge: updater.latest != nil,
+                                                   accessibilityDescription: Preferences.appName)
+        pulseStatusItem(installing)
+    }
+
+    @objc private func checkForUpdates() {
+        Task {
+            await updater.check()
+            switch updater.state {
+            case .available: installUpdate()
+            case .upToDate(let version):
+                alert("ouvi is up to date", "Version \(version) is the newest in ouvi’s Homebrew tap.")
+            case .notHomebrew:
+                alert("ouvi updates through Homebrew",
+                      "This copy of ouvi wasn’t installed with “brew install --cask mattjmcnaughton/tap/ouvi”, so ouvi can’t update it. If you built it from source, update with “git pull && just build && just install”.")
+            case .failed(let message): alert("Couldn’t check for updates", message)
+            default: break
+            }
+        }
+    }
+
+    /// Asks first, then runs the cask upgrade and reopens the new copy.
+    @objc private func installUpdate() {
+        guard case .available(let current, let latest) = updater.state else { return }
+        guard !presentation.stage.active, presentation.stage != .fallback else {
+            return alert("Finish dictating first", "ouvi reopens to finish the update, which would end this dictation.")
+        }
+        let confirm = NSAlert()
+        confirm.messageText = "Install ouvi \(latest)?"
+        confirm.informativeText = "You have \(current). ouvi runs “brew upgrade --cask mattjmcnaughton/tap/ouvi”, then reopens. macOS may ask again for microphone access, and for Accessibility if you dictate into apps."
+        confirm.addButton(withTitle: "Install")
+        confirm.addButton(withTitle: "Later")
+        NSApp.activate(ignoringOtherApps: true)
+        guard confirm.runModal() == .alertFirstButtonReturn else { return }
+        Task {
+            if await updater.install() { return relaunch() }
+            guard case .failed(let message) = updater.state else { return }
+            let failure = NSAlert()
+            failure.messageText = "Couldn’t install ouvi \(latest)"
+            failure.informativeText = message
+            failure.addButton(withTitle: "OK")
+            if preferences.logsDir != nil { failure.addButton(withTitle: "Show update.log") }
+            NSApp.activate(ignoringOtherApps: true)
+            if failure.runModal() == .alertSecondButtonReturn, let logs = preferences.logsDir {
+                Self.revealInFinder((logs as NSString).appendingPathComponent("update.log"))
+            }
+        }
+    }
+
+    /// Opens the new copy once this one has quit: two copies would fight
+    /// over the shortcuts and the menu bar.
+    private func relaunch() {
+        let waiter = Process()
+        waiter.executableURL = URL(fileURLWithPath: "/bin/sh")
+        waiter.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open \"$2\"",
+                            "ouvi-relaunch", String(getpid()), Bundle.main.bundlePath]
+        try? waiter.run()
+        NSApp.terminate(nil)
+    }
+
+    private func alert(_ title: String, _ detail: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
 
     func applicationWillTerminate(_ notification: Notification) {
         if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }

@@ -49,6 +49,9 @@ public struct OuviView: View {
     /// The tallest a setup page may be before it scrolls; nil never limits it.
     /// The shell sets it from the screen, so Settings is never cut off.
     private var pageHeightLimit: CGFloat?
+    /// A newer ouvi the Homebrew tap has, offered on the ready page.
+    private var updateVersion: String?
+    private let installUpdate: () -> Void
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.openURL) private var openURL
     /// The saved theme; the surface paints everything in it with these colors.
@@ -59,7 +62,9 @@ public struct OuviView: View {
                 revealLogs: ((String) -> Void)? = nil, chooseFolder: @escaping () -> String? = { nil }, log: AppLog = .inert,
                 record: @escaping () -> Void = {}, stop: @escaping () -> Void = {},
                 retry: @escaping () -> Void = {},
-                cancel: (() -> Void)? = nil, copy: @escaping (String) -> Bool) {
+                cancel: (() -> Void)? = nil, copy: @escaping (String) -> Bool,
+                installUpdate: @escaping () -> Void = {}) {
+        self.installUpdate = installUpdate
         self.presentation = presentation
         self.animateActivity = animateActivity
         self.clock = clock
@@ -88,6 +93,13 @@ public struct OuviView: View {
     public func limitingPages(to height: CGFloat?) -> OuviView {
         var view = self
         view.pageHeightLimit = height
+        return view
+    }
+
+    /// The same view, offering to install `version` (nil offers nothing).
+    public func offeringUpdate(_ version: String?) -> OuviView {
+        var view = self
+        view.updateVersion = version
         return view
     }
 
@@ -229,6 +241,16 @@ public struct OuviView: View {
             title("Welcome to ouvi")
             caption("Choose a transcription provider to get started. By default, ouvi sends audio when you stop recording.")
             settingsButton
+        }
+        if let updateVersion {
+            HStack {
+                Label("ouvi \(updateVersion) is available", systemImage: "arrow.down.circle")
+                Spacer()
+                Button("Install…", action: installUpdate).controlSize(.small)
+            }
+            .font(.callout).foregroundStyle(.secondary)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
         }
     }
 

@@ -61,11 +61,16 @@ public enum AppEvent: String, CaseIterable, Sendable {
     case noKeyChosen = "no_key_chosen"
     /// `code`: the helper's stable code.
     case apiKeyChangeFailed = "api_key_change_failed"
+    /// Homebrew upgraded ouvi from the app; it reopens next.
+    case updateInstalled = "update_installed"
+    /// `code`: the helper's stable code. brew's own output is in `update.log`.
+    case updateFailed = "update_failed"
 
     var level: String {
         switch self {
         case .shortcutRegistrationFailed, .dictationFailed, .reviewCopyFailed, .cleanupFailed,
-             .transcriptSaveFailed, .loginItemFailed, .settingsSaveFailed, .apiKeyChangeFailed: return "warning"
+             .transcriptSaveFailed, .loginItemFailed, .settingsSaveFailed, .apiKeyChangeFailed,
+             .updateFailed: return "warning"
         default: return "info"
         }
     }

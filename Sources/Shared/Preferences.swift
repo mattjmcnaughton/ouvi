@@ -120,6 +120,8 @@ public struct StoredSettings: Equatable, Sendable, Codable {
     public var ovoStyle = OvoStyle.classic.rawValue
     /// An `AppTheme`, for the whole app.
     public var theme = AppTheme.classic.rawValue
+    /// Once a day, ask the Homebrew tap whether a newer ouvi is out. Off by default.
+    public var checkForUpdates = false
 
     public var external: Bool { transcriptionMode == "external" }
 
@@ -144,6 +146,7 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         case playSounds, trackUsage, showCosts
         case indicatorStyle, indicatorPosition, indicatorForRecord, ovoStyle, theme
         case postProcessingInstructions
+        case checkForUpdates
     }
 
     /// Shortcuts and transcription default when absent, as from a helper built before them.
@@ -180,6 +183,7 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         indicatorForRecord = try values.decodeIfPresent(Bool.self, forKey: .indicatorForRecord) ?? false
         ovoStyle = try values.decodeIfPresent(String.self, forKey: .ovoStyle) ?? OvoStyle.classic.rawValue
         theme = try values.decodeIfPresent(String.self, forKey: .theme) ?? AppTheme.classic.rawValue
+        checkForUpdates = try values.decodeIfPresent(Bool.self, forKey: .checkForUpdates) ?? false
     }
 
     /// A missing `model_id` keeps the file's; a null `base_url` or
@@ -216,6 +220,7 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         try values.encode(indicatorForRecord, forKey: .indicatorForRecord)
         try values.encode(ovoStyle, forKey: .ovoStyle)
         try values.encode(theme, forKey: .theme)
+        try values.encode(checkForUpdates, forKey: .checkForUpdates)
     }
 
     /// Every configured shortcut: the four always present, then the paste one when on.

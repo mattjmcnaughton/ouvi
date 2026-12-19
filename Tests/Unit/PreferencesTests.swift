@@ -52,7 +52,7 @@ final class PreferencesTests: XCTestCase {
                                                      "cleanup_model", "post_processing_instructions", "save_transcripts", "transcripts_dir", "paste_shortcut",
                                                      "play_sounds", "track_usage", "show_costs",
                                                      "indicator_style", "indicator_position", "indicator_for_record",
-                                                     "ovo_style", "theme"])
+                                                     "ovo_style", "theme", "check_for_updates"])
         XCTAssertEqual(object?["play_sounds"] as? Bool, true, "sounds are on unless turned off")
         XCTAssertEqual(object?["track_usage"] as? Bool, false, "the usage log is opt-in")
         XCTAssertEqual(object?["show_costs"] as? Bool, false, "costs are opt-in")
@@ -60,6 +60,7 @@ final class PreferencesTests: XCTestCase {
         XCTAssertEqual(object?["indicator_position"] as? String, "top", "under the menu bar unless moved")
         XCTAssertEqual(object?["ovo_style"] as? String, "classic")
         XCTAssertEqual(object?["theme"] as? String, "classic")
+        XCTAssertEqual(object?["check_for_updates"] as? Bool, false, "update checks are opt-in")
         XCTAssertEqual(object?["indicator_for_record"] as? Bool, false, "the record shortcut keeps the panel unless chosen")
         XCTAssertEqual(object?["postprocess"] as? Bool, false)
         XCTAssertEqual(object?["save_transcripts"] as? Bool, false)
