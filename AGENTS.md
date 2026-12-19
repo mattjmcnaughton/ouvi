@@ -52,6 +52,15 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   streaming, types appended deltas as they arrive. Keep every Accessibility
   call in that file and behind that setting; never press Return or read a
   field's value.
+  `IndicatorView.swift` and `IndicatorPlacement.swift` are the compact
+  recording indicator a shortcut dictation may show instead of the panel: a
+  pill or an orb built on the menu bar ring (`RingGlyph`, `RingBars`), under
+  the menu bar. `MenuBar/IndicatorPanel.swift` is its clear, click-through
+  window, which never becomes key. The `indicator_style` (`pill`, `orb`,
+  `panel`, `off`) and `indicator_for_record` settings choose it; the record
+  shortcut keeps the panel unless `indicator_for_record` is on. The indicator
+  has no controls and uses no Accessibility: review and issues always open
+  the panel.
   `--synthetic-demo` enables synthetic demo controls; normal launch never falls
   back to fake results. `Setup.swift` and `SetupView.swift` are the first-run
   pages in the popover (provider and key, microphone prompt and a live meter
@@ -60,6 +69,10 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   `DictationController.record` opens the microphone before the helper has
   checked the settings and sends nothing until it has; the start and stop
   sounds (`play_sounds`, on by default) play through its injected `cue`.
+  A shortcut's panel or indicator waits for that open microphone
+  (`Shell.showDue`, 0.15 s at most), so it arrives already recording, with
+  the start sound; the indicator and the menu bar ring say Recording from
+  then, before the helper admits the request.
 - `Sources/Shared/` compiles into both binaries (`Contract.swift`,
   `BatchAudio.swift`, `Preferences.swift`, `MicrophoneCapture.swift`,
   `Shortcut.swift`, `AppLog.swift`, `TranscriptStore.swift`).
@@ -153,8 +166,10 @@ cancellation and late-result races (through controlled `DictationRequest` and
 `NativeCapture` substitutes), capture conversion, in-memory WAV/M4A batch
 encoding and format selection, presentation state, first-run setup,
 preferences against a scripted helper, logs, the cleanup stage (cancellation,
-denial, and its log events), and the transcript store (what Copy saves, private
-modes, deleting only its own files, and editing in place). They need Xcode, not only the
+denial, and its log events), the transcript store (what Copy saves, private
+modes, deleting only its own files, and editing in place), and the recording
+indicator (what it says per stage, where it is placed, and which shortcut uses
+it). They need Xcode, not only the
 Command Line Tools, and touch no Keychain, microphone or network.
 
 `Tests/smoke.py` requires an unlocked macOS Keychain; in headless or CI runs,

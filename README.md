@@ -68,6 +68,8 @@ You can change the shortcuts in Settings › Shortcuts. The review box is editab
 
 **Dictating into apps is off by default.** Turn on **Dictate into apps** in Settings › Shortcuts to get a second shortcut that puts the transcript straight into the text field you were typing in. It needs Accessibility permission, which ouvi asks for only then. ouvi remembers the field that had focus when you pressed the shortcut. If that field still has focus when the text is ready, ouvi pastes with ⌘V and puts your clipboard back. With streaming on and an OpenAI-style provider, it types your words as they arrive instead. If focus moved, a password field is active, or no text field had focus, nothing goes into the app and the transcript opens for review with the reason. ouvi never presses Return.
 
+While you dictate into an app, ouvi shows a small pill under the menu bar instead of the full panel: the ouvi ring following your voice, the time, and the app the text is going into. It appears as the microphone opens, with the start sound. It never takes the keyboard or the mouse; you stop and cancel with the shortcuts. In Settings › General you can switch it to an orb (the ring alone), the full panel, or nothing but the menu bar icon, and use it for the record shortcut too. Review and errors always open the full panel. The clip below predates the pill and shows the full panel.
+
 [![ouvi dictating into Ghostty: a commit message at the shell prompt, then prompts for Codex CLI and Claude Code, each pasted into the terminal and run](docs/media/dictate-into-ghostty.gif)](docs/media/dictate-into-ghostty.mp4)
 
 The clip shows the into-app shortcut in [Ghostty](https://ghostty.org), with cleanup on. It dictates a commit message at the shell prompt, then a prompt for Codex CLI ("Add a subtract function to calc.py."), then one for Claude Code ("Write a test for the add and subtract functions in calc.py."). Each lands in the terminal, and the user presses Return. [Full-quality clip](docs/media/dictate-into-ghostty.mp4).
@@ -76,7 +78,7 @@ The clip shows the into-app shortcut in [Ghostty](https://ghostty.org), with cle
 
 Terminals work the same as other apps. Ghostty exposes its terminal to Accessibility as a text area, so ouvi can tell it has focus. Ghostty's own ⌘V paste worked at the zsh prompt and in both agents. We tested only single-line prompts. Some rough edges:
 
-- **Scribe streaming doesn't type live.** Scribe rewrites earlier words as you speak, so ouvi pastes after Stop. The live preview still shows in ouvi's panel. OpenAI-style streaming types live, including into Ghostty.
+- **Scribe streaming doesn't type live.** Scribe rewrites earlier words as you speak, so ouvi pastes after Stop. The live preview shows only with the indicator set to Panel in Settings › General. OpenAI-style streaming types live, including into Ghostty.
 - **Cleanup is skipped once words have been typed live**, because ouvi won't rewrite text that's already in your terminal.
 - **Rebuilding an ad-hoc signed copy breaks the keystroke permission without warning.** If that happens, ouvi asks you to allow it again instead of reporting a paste that never happened.
 
