@@ -2,17 +2,23 @@ import AppKit
 import SwiftUI
 
 /// The compact indicator's window: clear, borderless and fixed in size. It
-/// never becomes key, lets every click through to the app underneath, and
-/// shows over full-screen apps and on every Space.
+/// never becomes key and shows over full-screen apps and on every Space. The
+/// pill and the orb let every click through to the app underneath; Ovo takes
+/// a click to open the full panel, still without taking the keyboard.
 @MainActor
 final class IndicatorPanel {
+    /// Answers the first click, though the window is never key or active.
+    private final class Host: NSHostingView<IndicatorHost> {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    }
+
     private let model = IndicatorModel()
     private let panel = NSPanel(contentRect: NSRect(origin: .zero, size: IndicatorPlacement.canvas),
                                 styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
     /// Invalidates a pending order-out when the indicator shows again.
     private var generation = 0
 
-    init(presentation: Presentation) {
+    init(presentation: Presentation, expand: @escaping () -> Void) {
         panel.level = .statusBar
         panel.isFloatingPanel = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
@@ -23,15 +29,17 @@ final class IndicatorPanel {
         // The glass or the material's hairline separates it; a window shadow would be the clear window's.
         panel.hasShadow = false
         panel.ignoresMouseEvents = true
-        let host = NSHostingView(rootView: IndicatorHost(presentation: presentation, model: model))
+        let host = Host(rootView: IndicatorHost(presentation: presentation, model: model, expand: expand))
         host.sizingOptions = []
         panel.contentView = host
     }
 
-    func show(_ style: IndicatorStyle, frame: CGRect) {
+    func show(_ style: IndicatorStyle, at placement: IndicatorPlacement) {
         generation += 1
         model.style = style
-        panel.setFrame(frame, display: false)
+        model.alignment = placement.alignment
+        panel.ignoresMouseEvents = style != .ovo
+        panel.setFrame(placement.frame, display: false)
         panel.orderFrontRegardless()
         model.shown = true
     }
@@ -40,6 +48,8 @@ final class IndicatorPanel {
     func hide() {
         guard model.shown else { return }
         model.shown = false
+        // Nothing to click while it fades.
+        panel.ignoresMouseEvents = true
         generation += 1
         let generation = generation
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in

@@ -85,8 +85,8 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var shortcuts: GlobalShortcuts?
     /// Invalidates a pending timed hide.
     private var hideGeneration = 0
-    /// The pill or orb some shortcut dictations show instead of the panel.
-    private lazy var indicator = IndicatorPanel(presentation: presentation)
+    /// The pill, orb or Ovo some shortcut dictations show instead of the panel.
+    private lazy var indicator = IndicatorPanel(presentation: presentation) { [weak self] in self?.expandIndicator() }
     /// The current shortcut request shows no panel while it works: the
     /// indicator, or only the menu bar ring. Review and issues still open it.
     private var compact = false
@@ -596,12 +596,13 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             destination = delivery.appName.map { live ? "Types into \($0) as you speak." : "Pastes into \($0) when done." }
                 ?? "No text field has focus, so this opens for review."
         }
+        // Also for the indicator, which a click on Ovo turns into the panel.
+        if let registered {
+            let display = intoApp ? (pasteDisplay ?? registered.record) : registered.record
+            panelHints = PanelShortcuts(record: display, cancel: registered.cancel, destination: destination)
+        }
         if style == .panel {
             indicator.hide()
-            if let registered {
-                let display = intoApp ? (pasteDisplay ?? registered.record) : registered.record
-                panelHints = PanelShortcuts(record: display, cancel: registered.cancel, destination: destination)
-            }
             panelDue = true
         } else {
             // Nothing to click and nothing takes the keyboard: the app keeps both.
@@ -735,7 +736,8 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
-    /// Under the menu bar of the screen with the pointer.
+    /// Where the settings put it, on the screen with the pointer: under the
+    /// menu bar unless moved to a side or corner.
     private func showIndicator(_ style: IndicatorStyle) {
         let mouse = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main
@@ -743,7 +745,19 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         var visible = screen.visibleFrame
         // Full screen hides the menu bar; stay below a notch all the same.
         visible.size.height = min(visible.maxY, screen.frame.maxY - screen.safeAreaInsets.top) - visible.minY
-        indicator.show(style, frame: IndicatorPlacement.top(visible: visible))
+        let position = preferences.settings.flatMap { IndicatorPosition(rawValue: $0.indicatorPosition) } ?? .top
+        indicator.show(style, at: .at(position, canvas: IndicatorPlacement.canvas(for: style), visible: visible))
+    }
+
+    /// Ovo was clicked: the same request carries on in the full panel, with
+    /// its Stop and Cancel buttons. While it works the panel takes neither
+    /// the keyboard nor focus, so an into-app request still goes to its field.
+    private func expandIndicator() {
+        guard compact else { return }
+        compact = false
+        indicator.hide()
+        showPanel()
+        followPanel()
     }
 
     /// Follows the newest stage, in the compact indicator or the panel. Active

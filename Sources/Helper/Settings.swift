@@ -60,7 +60,8 @@ struct Settings {
               value.external, value.modelId == nil, ["standard", "vim"].contains(value.editorMode),
               PostProcessingInstructions.Mode(rawValue: value.postProcessingInstructions) != nil,
               Set(value.allShortcuts.compactMap(Shortcut.init)).count == value.allShortcuts.count,
-              IndicatorStyle(rawValue: value.indicatorStyle) != nil
+              IndicatorStyle(rawValue: value.indicatorStyle) != nil,
+              IndicatorPosition(rawValue: value.indicatorPosition) != nil
         else { throw Failure("config_invalid: settings") }
         for model in [value.model, value.cleanupModelID] {
             guard model.range(of: #"\A[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}\z"#, options: .regularExpression) != nil

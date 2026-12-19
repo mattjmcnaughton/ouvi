@@ -127,16 +127,36 @@ final class IndicatorTests: XCTestCase {
         XCTAssertTrue(still(.done).lidOpen)
     }
 
-    func testTopPlacementCentresTheIndicatorUnderTheMenuBar() {
-        // A 1440×900 display with a 25-point menu bar and a Dock on the left.
+    func testPlacementPutsTheIndicatorAgainstTheChosenEdgesOfTheVisibleScreen() {
+        // A 1440×900 display with a 25-point menu bar and a 70-point Dock on the left.
         let visible = CGRect(x: 70, y: 0, width: 1370, height: 875)
-        let frame = IndicatorPlacement.top(visible: visible)
-        XCTAssertEqual(frame.size, IndicatorPlacement.canvas)
-        XCTAssertEqual(frame.midX, 755)
-        // The indicator's own top edge, inside the clear window.
-        XCTAssertEqual(frame.maxY - IndicatorPlacement.margin, 875 - IndicatorPlacement.gap)
-        XCTAssertGreaterThanOrEqual(IndicatorPlacement.canvas.height, OvoGlyph.size + 2 * IndicatorPlacement.margin,
-                                    "the window has room for Ovo")
+        let (margin, gap) = (IndicatorPlacement.margin, IndicatorPlacement.gap)
+        func place(_ position: IndicatorPosition, _ style: IndicatorStyle = .pill) -> IndicatorPlacement {
+            .at(position, canvas: IndicatorPlacement.canvas(for: style), visible: visible)
+        }
+        let top = place(.top)
+        XCTAssertEqual(top.frame.size, IndicatorPlacement.canvas)
+        XCTAssertEqual(top.frame.midX, 755, "centred on the screen beside the Dock")
+        XCTAssertEqual(top.frame.maxY - margin, 875 - gap, "the indicator's own top edge, under the menu bar")
+        XCTAssertEqual(top.alignment, .top)
+
+        let corner = place(.bottomRight, .ovo)
+        XCTAssertEqual(corner.frame.size, IndicatorPlacement.ovoCanvas, "Ovo's window is only its square")
+        XCTAssertEqual(corner.frame.maxX - margin, 1440 - gap)
+        XCTAssertEqual(corner.frame.minY + margin, 0 + gap)
+        XCTAssertEqual(corner.alignment, .bottomTrailing)
+
+        let side = place(.left)
+        XCTAssertEqual(side.frame.minX + margin, 70 + gap, "beside the Dock, not under it")
+        XCTAssertEqual(side.frame.midY, 437.5)
+        XCTAssertEqual(side.alignment, .leading, "a pill that grows keeps its place against the edge")
+
+        for position in IndicatorPosition.allCases {
+            for style in [IndicatorStyle.pill, .ovo] {
+                let window = place(position, style).frame.insetBy(dx: margin, dy: margin)
+                XCTAssertTrue(visible.insetBy(dx: gap, dy: gap).contains(window), "\(position) \(style) stays on screen")
+            }
+        }
     }
 
     func testDeliveredIsShownOnceAndKeepsNothingOfTheTranscript() {

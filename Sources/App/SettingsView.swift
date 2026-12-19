@@ -73,6 +73,7 @@ struct SettingsView: View {
         var pasteShortcut = Shortcut.defaultPaste
         var playSounds: Bool
         var indicatorStyle = IndicatorStyle.pill
+        var indicatorPosition = IndicatorPosition.top
         var indicatorForRecord = false
         /// Other… chosen in the model menu, before a name is typed.
         var otherModel = false
@@ -106,6 +107,7 @@ struct SettingsView: View {
             pasteShortcut = stored?.pasteShortcut ?? Shortcut.defaultPaste
             playSounds = stored?.playSounds ?? true
             indicatorStyle = stored.flatMap { IndicatorStyle(rawValue: $0.indicatorStyle) } ?? .pill
+            indicatorPosition = stored.flatMap { IndicatorPosition(rawValue: $0.indicatorPosition) } ?? .top
             indicatorForRecord = stored?.indicatorForRecord ?? false
         }
 
@@ -133,6 +135,7 @@ struct SettingsView: View {
             result.pasteShortcut = pasteEnabled ? pasteShortcut : nil
             result.playSounds = playSounds
             result.indicatorStyle = indicatorStyle.rawValue
+            result.indicatorPosition = indicatorPosition.rawValue
             result.indicatorForRecord = indicatorForRecord
             return result
         }
@@ -310,6 +313,23 @@ struct SettingsView: View {
             Text(Self.indicatorNote(draft.indicatorStyle)).font(.callout).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        if compact {
+            HStack {
+                Text("Position")
+                Spacer()
+                Picker("Position", selection: $draft.indicatorPosition) {
+                    Text("Under the menu bar").tag(IndicatorPosition.top)
+                    Divider()
+                    Text("Top left").tag(IndicatorPosition.topLeft)
+                    Text("Top right").tag(IndicatorPosition.topRight)
+                    Text("Left side").tag(IndicatorPosition.left)
+                    Text("Right side").tag(IndicatorPosition.right)
+                    Text("Bottom left").tag(IndicatorPosition.bottomLeft)
+                    Text("Bottom center").tag(IndicatorPosition.bottom)
+                    Text("Bottom right").tag(IndicatorPosition.bottomRight)
+                }.labelsHidden().fixedSize()
+            }
+        }
         if draft.indicatorStyle != .panel {
             Toggle(isOn: $draft.indicatorForRecord) { HStack { Text("Also for the record shortcut"); Spacer() } }
                 .toggleStyle(.switch)
@@ -329,7 +349,7 @@ struct SettingsView: View {
         switch style {
         case .pill: return "One line: level, time and where the text goes."
         case .orb: return "Only the ring, following your voice."
-        case .ovo: return "Ovo, an egg that leans in to listen and hatches a check once the text is in."
+        case .ovo: return "Ovo, an egg that leans in to listen and hatches a check once the text is in. Click it to open the full panel."
         case .panel: return "The full panel, with Stop and Cancel buttons."
         case .off: return "No window. The menu bar ring turns red and follows your voice."
         }

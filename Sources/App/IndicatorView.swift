@@ -140,6 +140,8 @@ struct IndicatorView: View {
     var started: Date?
     /// A fixed time for previews; nil follows the clock.
     var clock: Date?
+    /// Opens the full panel when Ovo is clicked; nil in previews.
+    var expand: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -147,10 +149,21 @@ struct IndicatorView: View {
         if style == .ovo {
             // Drawn without a surface: the egg is the indicator. Under Reduce
             // Motion each stage fades in as one still pose.
-            OvoGlyph(glyph: content.glyph, levels: levels).frame(width: OvoGlyph.size, height: OvoGlyph.size)
+            let ovo = OvoGlyph(glyph: content.glyph, levels: levels).frame(width: OvoGlyph.size, height: OvoGlyph.size)
                 .id(reduceMotion ? content.glyph : nil).transition(.opacity)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(content.spoken)
+            if let expand {
+                // Only the egg takes the click; its window lets the rest through.
+                ovo.contentShape(Ellipse().inset(by: OvoGlyph.size * 0.1))
+                    .onTapGesture(perform: expand)
+                    .pointerStyle(.link)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityHint("Opens the full panel")
+                    .accessibilityAction { expand() }
+            } else {
+                ovo
+            }
         } else {
             compact
         }
@@ -243,6 +256,8 @@ private struct BehindWindowMaterial: NSViewRepresentable {
 @MainActor
 final class IndicatorModel: ObservableObject {
     @Published var style = IndicatorStyle.pill
+    /// Where the indicator sits inside its clear window.
+    @Published var alignment = Alignment.top
     @Published var shown = false
 }
 
@@ -252,6 +267,8 @@ final class IndicatorModel: ObservableObject {
 struct IndicatorHost: View {
     @ObservedObject var presentation: Presentation
     @ObservedObject var model: IndicatorModel
+    /// Opens the full panel for the same request, when Ovo is clicked.
+    let expand: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The last stage the indicator had words for, kept while it fades out.
     @State private var last: IndicatorContent?
@@ -259,16 +276,16 @@ struct IndicatorHost: View {
     var body: some View {
         let current = IndicatorContent(stage: presentation.stage, destination: presentation.destination,
                                        listening: presentation.recordingStarted != nil)
-        ZStack(alignment: .top) {
+        ZStack(alignment: model.alignment) {
             Color.clear
             if model.shown, let content = current ?? last {
                 IndicatorView(style: model.style, content: content, levels: presentation.levels,
-                              started: presentation.recordingStarted)
+                              started: presentation.recordingStarted, expand: expand)
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.8).combined(with: .opacity))
             }
         }
         .padding(IndicatorPlacement.margin)
-        .frame(width: IndicatorPlacement.canvas.width, height: IndicatorPlacement.canvas.height)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.28), value: model.shown)
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.28), value: current)
         .onChange(of: current, initial: true) { if let current { last = current } }
