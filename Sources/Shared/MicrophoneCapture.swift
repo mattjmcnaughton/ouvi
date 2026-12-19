@@ -1,16 +1,26 @@
 import AVFoundation
+import CoreAudio
 import Foundation
 
 enum CaptureFailure: Error {
     case permission, device, invalidAudio
 }
 
-/// Owns one bounded recording and converter. Each converted chunk goes to `sink`
-/// (the open upload) as capture produces it; no recording buffer is kept. The
-/// engine callback and Stop may race; finishing atomically closes the recording.
+/// Why a chunk was refused, as a fixed log token (`AppLogFields.reason`) and,
+/// for a converter error, its OSStatus. Never audio.
+struct CaptureFault: Error, Equatable {
+    var reason: String
+    var status: Int?
+}
+
+/// Owns one bounded recording and its converter. Each converted chunk goes to
+/// `sink` (the open upload) as capture produces it; no recording buffer is kept.
+/// The engine callback and Stop may race; finishing atomically closes the
+/// recording. A chunk in a new input format (the engine restarted on a
+/// reconfigured device) gets a new converter and continues the same upload.
 final class PCMRecording {
     private let lock = NSLock()
-    private let converter: AVAudioConverter
+    private var converter: AVAudioConverter
     private let outputFormat: AVAudioFormat
     private let sink: (Data) -> Void
     private var sent = 0
@@ -56,16 +66,22 @@ final class PCMRecording {
             // Stop must never end an upload whose capture failed.
             if !accepted { failed = true; closed = true }
         }
-        guard !closed else { throw CaptureFailure.invalidAudio }
+        guard !closed else { throw CaptureFault(reason: "closed") }
         guard sent < Self.maximumBytes else { accepted = true; return }
         // Bound converter allocation independently of a changing input device.
-        guard input.frameLength > 0, input.frameLength <= 16_384,
-              input.format == converter.inputFormat else { throw CaptureFailure.device }
+        guard input.frameLength > 0, input.frameLength <= 16_384 else { throw CaptureFault(reason: "buffer_size") }
+        if input.format != converter.inputFormat {
+            guard input.format.sampleRate.isFinite, input.format.sampleRate > 0, input.format.channelCount > 0,
+                  let replacement = AVAudioConverter(from: input.format, to: outputFormat) else {
+                throw CaptureFault(reason: "format_unsupported")
+            }
+            converter = replacement
+        }
         let frames = ceil(Double(input.frameLength) * 16_000 / input.format.sampleRate) + 32
         guard frames <= 262_144,
               let output = AVAudioPCMBuffer(pcmFormat: outputFormat,
                                             frameCapacity: AVAudioFrameCount(frames)) else {
-            throw CaptureFailure.device
+            throw CaptureFault(reason: "buffer_size")
         }
         var supplied = false
         var error: NSError?
@@ -76,14 +92,14 @@ final class PCMRecording {
             return input
         }
         guard status != .error, error == nil, let samples = output.floatChannelData?[0] else {
-            throw CaptureFailure.invalidAudio
+            throw CaptureFault(reason: "convert_failed", status: error?.code)
         }
         // Validate the entire converted chunk before accepting any of it. Loud
         // speech clips at ±1 and resampling overshoots it, so out-of-range
         // samples are clipped back; only non-finite ones are invalid.
         var energy: Float = 0
         for index in 0..<Int(output.frameLength) {
-            guard samples[index].isFinite else { throw CaptureFailure.invalidAudio }
+            guard samples[index].isFinite else { throw CaptureFault(reason: "non_finite") }
             samples[index] = min(max(samples[index], -1), 1)
             energy += samples[index] * samples[index]
         }
@@ -112,14 +128,22 @@ final class PCMRecording {
 
 /// Microphone permission and engine lifetime belong to the main actor. No file
 /// writer or system clipboard is involved. Instantiate only after admission.
+///
+/// macOS reconfigures the input on its own during a recording: another app or a
+/// Bluetooth profile switch changes the sample rate, or the default input
+/// changes. The engine then stops itself. Capture replaces it with a fresh engine
+/// (a stopped one keeps its old input format and refuses to start) and keeps the
+/// same recording, so the upload continues. Each restart and failure carries
+/// content-free `AppLogFields` saying why.
 @MainActor
 final class MicrophoneCapture {
-    enum Event { case warning, limit, failed, level(Float) }
-    private let engine = AVAudioEngine()
+    enum Event { case warning, limit, failed(AppLogFields), restarted(AppLogFields), level(Float) }
+    private var engine = AVAudioEngine()
     private var recording: PCMRecording?
     private var observer: NSObjectProtocol?
     private var tapped = false
     private var timer: Timer?
+    private var device: AudioObjectID?
     private let sink: @Sendable (Data) -> Void
     private let event: (Event) -> Void
 
@@ -143,11 +167,35 @@ final class MicrophoneCapture {
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
             throw CaptureFailure.permission
         }
-        let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        let buffer = try PCMRecording(format: format, sink: sink)
+        let buffer = try PCMRecording(format: engine.inputNode.outputFormat(forBus: 0), sink: sink)
         recording = buffer
-        input.installTap(onBus: 0, bufferSize: 4_096, format: format) { [weak self] pcm, _ in
+        device = Self.defaultInput()
+        do { try run(buffer) } catch { _ = stop(); throw CaptureFailure.device }
+        let started = ContinuousClock.now
+        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.recording != nil else { return }
+                guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
+                    self.event(.failed(AppLogFields(reason: "permission_revoked"))); return
+                }
+                // The engine can stop before its configuration-change notification arrives.
+                if !self.engine.isRunning { self.restart(reason: "engine_stopped") }
+                let elapsed = started.duration(to: .now)
+                if elapsed >= .seconds(285) { self.event(.warning) }
+                if elapsed >= .seconds(300) { self.event(.limit) }
+            }
+        }
+        self.timer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    /// Taps the current engine's input into `buffer`, watches the engine for
+    /// reconfiguration and starts it.
+    private func run(_ buffer: PCMRecording) throws {
+        let engine = engine
+        // No tap format: `PCMRecording` converts whatever format arrives, and a
+        // format that no longer matches the hardware would raise.
+        engine.inputNode.installTap(onBus: 0, bufferSize: 4_096, format: nil) { [weak self] pcm, _ in
             do {
                 try buffer.append(pcm)
                 let capped = buffer.atLimit
@@ -159,9 +207,10 @@ final class MicrophoneCapture {
                     if capped { self.event(.limit) }
                 }
             } catch {
+                let fault = error as? CaptureFault
                 Task { @MainActor [weak self] in
                     guard let self, self.recording === buffer else { return }
-                    self.event(.failed)
+                    self.event(.failed(AppLogFields(reason: fault?.reason, status: fault?.status)))
                 }
             }
         }
@@ -169,22 +218,56 @@ final class MicrophoneCapture {
         observer = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.event(.failed) }
-        }
-        do { try engine.start() } catch { _ = stop(); throw CaptureFailure.device }
-        let started = ContinuousClock.now
-        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self, self.recording != nil else { return }
-                guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
-                      self.engine.isRunning else { self.event(.failed); return }
-                let elapsed = started.duration(to: .now)
-                if elapsed >= .seconds(285) { self.event(.warning) }
-                if elapsed >= .seconds(300) { self.event(.limit) }
+                // Only the current engine: a replaced one's late notice changes nothing.
+                guard let self, self.engine === engine else { return }
+                self.restart(reason: "configuration_change")
             }
         }
-        self.timer = timer
-        RunLoop.main.add(timer, forMode: .common)
+        try engine.start()
+    }
+
+    /// Stops and untaps the current engine and forgets its notifications.
+    private func halt() {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        observer = nil
+        engine.stop()
+        if tapped { engine.inputNode.removeTap(onBus: 0); tapped = false }
+    }
+
+    /// Replaces the stopped engine with a fresh one on the input's current
+    /// format, keeping the recording and its upload.
+    private func restart(reason: String) {
+        guard let buffer = recording else { return }
+        halt()
+        engine = AVAudioEngine()
+        let format = engine.inputNode.inputFormat(forBus: 0)
+        let current = Self.defaultInput()
+        var fields = AppLogFields(reason: reason, sampleRate: Int(format.sampleRate),
+                                  channels: Int(format.channelCount), deviceChanged: current != device)
+        device = current
+        // A tap on an input with no channels or rate raises an exception.
+        guard format.sampleRate.isFinite, format.sampleRate > 0, format.channelCount > 0 else {
+            fields.reason = "no_input"
+            event(.failed(fields)); return
+        }
+        do { try run(buffer) } catch {
+            halt()
+            fields.reason = "restart_failed"
+            fields.status = (error as NSError).code
+            event(.failed(fields)); return
+        }
+        event(.restarted(fields))
+    }
+
+    private static func defaultInput() -> AudioObjectID? {
+        var id = AudioObjectID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        let status = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &id)
+        return status == noErr ? id : nil
     }
 
     /// True only when the recording streamed audio and did not fail.
@@ -192,10 +275,7 @@ final class MicrophoneCapture {
         let buffer = recording
         recording = nil
         timer?.invalidate(); timer = nil
-        if let observer { NotificationCenter.default.removeObserver(observer) }
-        observer = nil
-        engine.stop()
-        if tapped { engine.inputNode.removeTap(onBus: 0); tapped = false }
+        halt()
         return (buffer?.finish() ?? 0) > 0
     }
 }

@@ -20,8 +20,14 @@ public enum AppEvent: String, CaseIterable, Sendable {
     /// `duration_ms` from Stop to the result.
     case transcriptionCompleted = "transcription_completed"
     case transcriptionNoSpeech = "transcription_no_speech"
-    /// `code`: the stable failure code; `stage`: the issue shown.
+    /// `code`: the stable failure code; `stage`: the issue shown. A capture
+    /// failure adds `reason`, and `status`, `sample_rate`, `channels` and
+    /// `device_changed` when it has them.
     case dictationFailed = "dictation_failed"
+    /// macOS reconfigured the input mid-recording and capture continued.
+    /// `reason`: `configuration_change` or `engine_stopped`; `sample_rate` and
+    /// `channels` of the new input; `device_changed`: the default input changed.
+    case captureRestarted = "capture_restarted"
     case reviewCopied = "review_copied"
     case reviewCopyFailed = "review_copy_failed"
     case reviewDismissed = "review_dismissed"
@@ -79,11 +85,21 @@ public struct AppLogFields: Equatable, Sendable {
     public var durationMs: Int?
     public var count: Int?
     public var bytes: Int?
+    /// Why capture failed or restarted: a fixed token such as `configuration_change`.
+    public var reason: String?
+    /// The OSStatus of a failed audio call.
+    public var status: Int?
+    public var sampleRate: Int?
+    public var channels: Int?
+    public var deviceChanged: Bool?
 
     public init(code: String? = nil, stage: String? = nil, source: String? = nil, mode: String? = nil,
-                durationMs: Int? = nil, count: Int? = nil, bytes: Int? = nil) {
+                durationMs: Int? = nil, count: Int? = nil, bytes: Int? = nil, reason: String? = nil,
+                status: Int? = nil, sampleRate: Int? = nil, channels: Int? = nil, deviceChanged: Bool? = nil) {
         self.code = code; self.stage = stage; self.source = source; self.mode = mode
         self.durationMs = durationMs; self.count = count; self.bytes = bytes
+        self.reason = reason; self.status = status; self.sampleRate = sampleRate; self.channels = channels
+        self.deviceChanged = deviceChanged
     }
 }
 
@@ -153,11 +169,14 @@ public final class AppLog: @unchecked Sendable {
             + ",\"event\":\"\(event.rawValue)\""
         let strings: [(String, String?)] = [("code", fields.code.map(Self.code)), ("stage", fields.stage.map(Self.token)),
                                             ("source", fields.source.map(Self.token)),
-                                            ("mode", fields.mode.map(Self.token))]
+                                            ("mode", fields.mode.map(Self.token)),
+                                            ("reason", fields.reason.map(Self.token))]
         for case let (key, value?) in strings { line += ",\"\(key)\":\"\(value)\"" }
         let numbers: [(String, Int?)] = [("duration_ms", fields.durationMs), ("count", fields.count),
-                                         ("bytes", fields.bytes)]
+                                         ("bytes", fields.bytes), ("status", fields.status),
+                                         ("sample_rate", fields.sampleRate), ("channels", fields.channels)]
         for case let (key, value?) in numbers { line += ",\"\(key)\":\(value)" }
+        if let changed = fields.deviceChanged { line += ",\"device_changed\":\(changed)" }
         return line + "}\n"
     }
 

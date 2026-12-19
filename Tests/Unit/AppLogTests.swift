@@ -46,7 +46,8 @@ final class AppLogTests: XCTestCase {
         let lines = try records()
         XCTAssertEqual(lines.count, 3)
         let allowed: Set<String> = ["timestamp", "level", "event", "code", "stage", "source", "mode",
-                                    "duration_ms", "count", "bytes"]
+                                    "duration_ms", "count", "bytes", "reason", "status", "sample_rate",
+                                    "channels", "device_changed"]
         for line in lines { XCTAssertTrue(Set(line.keys).isSubset(of: allowed), "\(line.keys)") }
         XCTAssertEqual(lines[0]["event"] as? String, "recording_stopped")
         XCTAssertEqual(lines[0]["level"] as? String, "info")

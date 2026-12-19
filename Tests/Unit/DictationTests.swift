@@ -366,6 +366,52 @@ final class DictationTests: XCTestCase {
     }
 
     @MainActor
+    func testCaptureRestartKeepsRecordingAndEachCaptureEndingSaysWhy() async throws {
+        let model = Presentation()
+        let request = ControlledRequest()
+        let capture = ControlledCapture()
+        var event: ((MicrophoneCapture.Event) -> Void)?
+        let logs = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)/state/ouvi/logs")
+        defer { try? FileManager.default.removeItem(at: logs.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()) }
+        let log = AppLog()
+        log.use(directory: logs)
+        let controller = DictationController(presentation: model, makeRequest: { request },
+            permission: { true }, makeCapture: { event = $1; return capture }, log: log)
+        controller.record()
+        try await wait { request.admission != nil }
+        // The microphone is already open while the helper checks settings.
+        event?(.restarted(AppLogFields(reason: "engine_stopped", sampleRate: 48_000, channels: 2,
+                                       deviceChanged: true)))
+        request.admission?.resume(returning: Self.standard)
+        try await wait { model.stage == .recording }
+        // macOS reconfigured the input; capture restarted on 44.1 kHz mono.
+        event?(.restarted(AppLogFields(reason: "configuration_change", sampleRate: 44_100, channels: 1,
+                                       deviceChanged: false)))
+        XCTAssertEqual(model.stage, .recording)
+        XCTAssertFalse(capture.stopped)
+        event?(.failed(AppLogFields(reason: "restart_failed", status: -10868, sampleRate: 0, channels: 0,
+                                    deviceChanged: true)))
+        XCTAssertEqual(model.stage, .issue(.microphoneUnavailable))
+        XCTAssertTrue(capture.stopped)
+        XCTAssertTrue(request.closed)
+        log.flush()
+        let lines = try String(contentsOf: logs.appendingPathComponent(AppLog.fileName), encoding: .utf8)
+            .split(separator: "\n").map { try XCTUnwrap(JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any]) }
+        let restarts = lines.filter { $0["event"] as? String == "capture_restarted" }
+        XCTAssertEqual(restarts.map { $0["reason"] as? String }, ["engine_stopped", "configuration_change"])
+        let restarted = try XCTUnwrap(restarts.last)
+        XCTAssertEqual(restarted["sample_rate"] as? Int, 44_100)
+        XCTAssertEqual(restarted["channels"] as? Int, 1)
+        XCTAssertEqual(restarted["device_changed"] as? Bool, false)
+        let failed = try XCTUnwrap(lines.first { $0["event"] as? String == "dictation_failed" })
+        XCTAssertEqual(failed["code"] as? String, "microphone_failed")
+        XCTAssertEqual(failed["stage"] as? String, "microphoneUnavailable")
+        XCTAssertEqual(failed["reason"] as? String, "restart_failed")
+        XCTAssertEqual(failed["status"] as? Int, -10868)
+        XCTAssertEqual(failed["device_changed"] as? Bool, true)
+    }
+
+    @MainActor
     func testFailedBatchCanRetryWithoutRecaptureOrDismiss() async throws {
         for ending in ["success", "cancel", "dismiss", "stream"] {
             let model = Presentation()

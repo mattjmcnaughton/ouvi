@@ -121,7 +121,7 @@ public final class Setup: ObservableObject {
             switch event {
             case .level(let level): self.meter(level)
             case .failed, .limit: self.hush()
-            case .warning: break
+            case .warning, .restarted: break
             }
         }
         self.capture = capture

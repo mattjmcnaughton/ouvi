@@ -207,16 +207,21 @@ public final class DictationController {
     }
 
     private func received(_ event: MicrophoneCapture.Event, id: UUID) {
-        guard presentation.requestID == id, presentation.stage == .recording else { return }
+        guard presentation.requestID == id else { return }
+        // The microphone is open while the helper checks settings, too.
+        if case .restarted(let detail) = event { log.record(.captureRestarted, detail); return }
+        guard presentation.stage == .recording else { return }
         switch event {
         case .warning: presentation.warnNearLimit(requestID: id)
         case .limit: stop(capped: true)
-        case .failed: fail(CaptureFailure.device, id: id)
+        case .failed(let detail): fail(CaptureFailure.device, id: id, detail: detail)
+        case .restarted: break
         case .level(let level): presentation.recordLevel(level, requestID: id)
         }
     }
 
-    private func fail(_ error: Error, id: UUID) {
+    /// `detail`: the capture's content-free reason, added to the log line.
+    private func fail(_ error: Error, id: UUID, detail: AppLogFields = AppLogFields()) {
         guard presentation.requestID == id else { return }
         let issue: DemoIssue
         let code: String
@@ -228,7 +233,9 @@ public final class DictationController {
             case .invalidAudio: issue = .microphoneUnavailable; code = "capture_invalid"
             }
         } else { issue = .workerFailed; code = "generic_failure" }
-        log.record(.dictationFailed, AppLogFields(code: code, stage: issue.rawValue))
+        var fields = detail
+        fields.code = code; fields.stage = issue.rawValue
+        log.record(.dictationFailed, fields)
         if presentation.stage == .transcribing, request?.canRetry == true {
             presentation.showUploadFailure(issue)
             return

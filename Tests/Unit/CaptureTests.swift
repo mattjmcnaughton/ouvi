@@ -33,13 +33,10 @@ final class CaptureTests: XCTestCase {
         XCTAssertThrowsError(try recording.append(input))
         XCTAssertEqual(streamed.bytes, bytes, "a finished recording streams nothing more")
 
-        let changedFormat = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1)!
-        let changed = AVAudioPCMBuffer(pcmFormat: changedFormat, frameCapacity: 4_800)!
-        changed.frameLength = 4_800
         let empty = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1)!
         let oversized = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 16_385)!
         oversized.frameLength = 16_385
-        for rejected in [changed, empty, oversized] {
+        for rejected in [empty, oversized] {
             let interruptedStream = Streamed()
             let interrupted = try PCMRecording(format: format, sink: interruptedStream.append)
             try interrupted.append(input)
@@ -86,6 +83,28 @@ final class CaptureTests: XCTestCase {
         XCTAssertTrue(decoded.allSatisfy { abs($0) <= 1 })
         XCTAssertEqual(decoded.map(abs).max() ?? 0, 1, accuracy: 0.001, "clipped peaks stay at full scale")
         XCTAssertEqual(recording.finish(), streamed.bytes.count)
+    }
+
+    func testANewInputFormatContinuesTheSameUpload() throws {
+        // The engine restarted on a reconfigured device: 48 kHz stereo becomes 44.1 kHz mono.
+        let first = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)!
+        let second = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1)!
+        let streamed = Streamed()
+        let recording = try PCMRecording(format: first, sink: streamed.append)
+        for (format, value) in [(first, Float(0.25)), (second, Float(-0.5))] {
+            let input = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4_410)!
+            input.frameLength = 4_410
+            for channel in 0..<Int(format.channelCount) {
+                for i in 0..<4_410 { input.floatChannelData![channel][i] = value }
+            }
+            let before = streamed.bytes.count
+            try recording.append(input)
+            let chunk = samples(streamed.bytes.subdata(in: before..<streamed.bytes.count))
+            // 4,410 frames are about 1,470 at 16 kHz in either format.
+            XCTAssertGreaterThan(chunk.count, 1_300, "\(format.sampleRate)")
+            XCTAssertEqual(chunk[chunk.count / 2], value, accuracy: 0.01, "\(format.sampleRate)")
+        }
+        XCTAssertEqual(recording.finish(), streamed.bytes.count, "the upload completes")
     }
 
     func testLevelIsEachChunksLoudnessOnAFixedScale() throws {
