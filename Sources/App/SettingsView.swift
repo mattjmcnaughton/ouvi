@@ -255,9 +255,9 @@ struct SettingsView: View {
                 Spacer()
                 Text("Settings").font(.headline).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
             }
-            Picker("Settings", selection: $section) {
+            SegmentedOrMenu(picker: Picker("Settings", selection: $section) {
                 ForEach(Section.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.segmented).labelsHidden().controlSize(.small)
+            }.labelsHidden().controlSize(.small), alignment: .center)
             ScrollView {
                 VStack(alignment: .leading, spacing: 13) {
                     switch section {
@@ -339,13 +339,13 @@ struct SettingsView: View {
     @ViewBuilder private var indicatorSettings: some View {
         let compact = [.pill, .orb, .ovo].contains(draft.indicatorStyle)
         field("While dictating into an app, show") {
-            Picker("Indicator", selection: $draft.indicatorStyle) {
+            SegmentedOrMenu(picker: Picker("Indicator", selection: $draft.indicatorStyle) {
                 Text("Pill").tag(IndicatorStyle.pill)
                 Text("Orb").tag(IndicatorStyle.orb)
                 Text("Ovo").tag(IndicatorStyle.ovo)
                 Text("Panel").tag(IndicatorStyle.panel)
                 Text("Menu bar").tag(IndicatorStyle.off)
-            }.pickerStyle(.segmented).labelsHidden()
+            }.labelsHidden(), alignment: .leading)
         }
         VStack(alignment: .leading, spacing: 8) {
             if compact, let sample = IndicatorContent(stage: .recording, destination: "Notes") {
@@ -961,6 +961,32 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 5) {
             Text(label).font(.callout.weight(.semibold)).foregroundStyle(.secondary)
             content()
+        }
+    }
+}
+
+/// A segmented picker while its segments fit the width it is offered, else a
+/// pop-up menu. A segmented control never shrinks below its segments, and some
+/// Macs give every segment the widest one's width, so one that does not fit
+/// would widen the whole page past the popover and clip it on both sides.
+/// `ViewThatFits` cannot decide this: it compares ideal widths, and a
+/// segmented control's ideal width is always that equal-segment one.
+private struct SegmentedOrMenu<Content: View>: View {
+    let picker: Content
+    let alignment: HorizontalAlignment
+    @State private var offered: CGFloat = 0
+    @State private var needed: CGFloat = 0
+
+    var body: some View {
+        VStack(alignment: alignment, spacing: 0) {
+            Color.clear.frame(height: 0)
+                .onGeometryChange(for: CGFloat.self, of: \.size.width) { offered = $0 }
+            if needed <= offered + 0.5 {
+                picker.pickerStyle(.segmented)
+                    .onGeometryChange(for: CGFloat.self, of: \.size.width) { needed = $0 }
+            } else {
+                picker.pickerStyle(.menu).fixedSize()
+            }
         }
     }
 }

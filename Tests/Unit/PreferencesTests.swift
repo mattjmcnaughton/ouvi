@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 
 /// A scripted paired helper: records every command and answers from a table.
@@ -302,6 +303,43 @@ final class PreferencesTests: XCTestCase {
         let fingerprint = try XCTUnwrap(preferences.settings).fingerprint()
         XCTAssertEqual(helper.inputs.last, String(decoding: fingerprint, as: UTF8.self), "only the settings fingerprint")
         XCTAssertEqual(preferences.cleanupKeyStatus, "saved")
+    }
+
+    /// A page wider than the popover is centered in it and clipped on both
+    /// sides, so every tab's controls must sit inside the surface's padding.
+    func testEverySettingsTabFitsTheSurface() async throws {
+        _ = NSApplication.shared
+        let helper = ScriptedHelper()
+        helper.shown = #"{"path":"/Users/someone/.config/ouvi/config.json","exists":true,"settings":{"editor_mode":"standard","network_isolation":"required","vocabulary":[],"transcription_mode":"external","provider":"custom","base_url":"https://transcription.internal.example-corporation.com/api/openai-compatible/v1/very/long/path","external_model":"whisper-large-v3-turbo","postprocess":true,"cleanup_provider":"custom","cleanup_base_url":"https://postprocessing.internal.example-corporation.com/api/openai-compatible/v1","cleanup_model":"some-extremely-long-model-identifier-for-cleanup","paste_shortcut":"ctrl+option+shift+space","save_transcripts":true,"track_usage":true,"show_costs":true,"indicator_style":"ovo","indicator_for_record":true,"ovo_style":"headphones","theme":"holiday"},"logs_dir":"/Users/someone/.local/state/ouvi/logs","api_keys":{"custom":false}}"#
+        let preferences = Preferences(run: helper.run)
+        preferences.openSettings()
+        await settle { preferences.settings != nil }
+        let hosting = NSHostingView(rootView: OuviView(presentation: Presentation(), animateActivity: false,
+                                                       preferences: preferences, loginItem: .inert, copy: { _ in true }))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: OuviView.settingsWidth, height: 1400),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        defer { window.close() }
+        func controls(in view: NSView) -> [NSControl] {
+            (view as? NSControl).map { [$0] } ?? view.subviews.flatMap(controls)
+        }
+        func render() { hosting.layoutSubtreeIfNeeded(); RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2)) }
+        render()
+        let tabs = try XCTUnwrap(controls(in: hosting).compactMap { $0 as? NSSegmentedControl }.first,
+                                 "the tabs fit as segments")
+        XCTAssertEqual(tabs.segmentCount, 5)
+        let surface = hosting.bounds.insetBy(dx: 19.5, dy: 0)
+        for index in 0..<tabs.segmentCount {
+            tabs.selectedSegment = index
+            tabs.sendAction(tabs.action, to: tabs.target)
+            render()
+            for control in controls(in: hosting) where !control.isHidden {
+                let frame = control.convert(control.alignmentRect(forFrame: control.bounds), to: hosting)
+                XCTAssertTrue(frame.minX >= surface.minX && frame.maxX <= surface.maxX,
+                              "\(type(of: control)) at \(frame.minX)–\(frame.maxX) leaves the surface in \(tabs.label(forSegment: index) ?? "")")
+            }
+        }
     }
 
     func testWithoutAHelperNothingRuns() {

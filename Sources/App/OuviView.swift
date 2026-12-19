@@ -25,6 +25,8 @@ func providerName(_ provider: String) -> String {
 @MainActor
 public struct OuviView: View {
     static let width: CGFloat = 380
+    /// Settings is wider, so its five tabs and the indicator's five choices fit.
+    static let settingsWidth: CGFloat = 440
     @ObservedObject private var preferences: Preferences
     @ObservedObject private var presentation: Presentation
     @ObservedObject private var setup: Setup
@@ -134,7 +136,7 @@ public struct OuviView: View {
             .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: page)
         }
         .padding(20)
-        .frame(width: Self.width)
+        .frame(width: settings ? Self.settingsWidth : Self.width)
         .background(Color(nsColor: .windowBackgroundColor).opacity(0.48))
         .themed(preferences.settings?.appTheme ?? .classic)
         .onExitCommand {
