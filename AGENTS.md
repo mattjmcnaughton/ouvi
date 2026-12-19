@@ -94,9 +94,17 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   fixed event names and token-sanitized fields, rotating past 1 MiB to
   `app.log.1`.
 
-Keep `OuviView` native: paint no custom backgrounds, gradients, shadows, or
-fixed color schemes; let macOS materials, Reduce Transparency, Increase
-Contrast, and the accent color govern appearance. Preserve the macOS 26 popover
+Keep `OuviView` native: paint no custom backgrounds, gradients behind content,
+shadows, or fixed light or dark schemes; let macOS materials, Reduce
+Transparency, Increase Contrast, light and dark mode govern appearance. The
+user's color scheme (the `theme` setting: `classic`, the default, `monochrome`,
+`system` for the Mac's accent color, `lagoon` and `yolk`) is the one exception
+to the system accent: it chooses the app's own colors (primary buttons and
+their label, control tint, the voice spectrum, the recording and done marks,
+warnings, and the menu bar ring's recording fill) from system colors, plus
+ouvi's iris in Classic. They come only from `Theme` in `Sources/App/Theme.swift`
+through the `\.theme` environment value; never hard-code one elsewhere.
+Preserve the macOS 26 popover
 fixes in `Shell.swift` (`sizingOptions = .preferredContentSize` and reflecting
 stage changes one main-queue turn later via `receive(on:)`). The shortcut panel
 pins the surface to its top edge at the surface's own height and follows its
