@@ -61,12 +61,15 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   recording indicator a shortcut dictation may show instead of the panel: a
   pill or an orb built on the menu bar ring (`RingGlyph`, `RingBars`), or
   Ovo, an egg mascot (`OvoGlyph.swift`: SwiftUI shapes posed by `OvoPose`,
-  which holds every part still under Reduce Motion), under the menu bar.
-  `MenuBar/IndicatorPanel.swift` is its clear, click-through window, which
-  never becomes key. The `indicator_style` (`pill`, `orb`, `ovo`, `panel`,
-  `off`) and `indicator_for_record` settings choose it; the record
-  shortcut keeps the panel unless `indicator_for_record` is on. The indicator
-  has no controls and uses no Accessibility: review and issues always open
+  which holds every part still under Reduce Motion), under the menu bar or
+  at a side or corner of the screen (`indicator_position`: `top`,
+  `top_left`, `top_right`, `left`, `right`, `bottom_left`, `bottom`,
+  `bottom_right`). `MenuBar/IndicatorPanel.swift` is its clear window, which
+  never becomes key: click-through for the pill and orb, while a click on
+  Ovo moves the request into the full panel. The `indicator_style` (`pill`,
+  `orb`, `ovo`, `panel`, `off`) and `indicator_for_record` settings choose
+  it; the record shortcut keeps the panel unless `indicator_for_record` is
+  on. The indicator uses no Accessibility: review and issues always open
   the panel.
   `--synthetic-demo` enables synthetic demo controls; normal launch never falls
   back to fake results. `Setup.swift` and `SetupView.swift` are the first-run
