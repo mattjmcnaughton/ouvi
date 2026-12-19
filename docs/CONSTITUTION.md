@@ -47,7 +47,11 @@ field no longer has focus, if secure input (a password field) is active, or if
 no text field had focus; the transcript then lands in the review editor with
 the reason. The record shortcut and Record button keep their review-only
 behavior. Delivery must never press Return, Enter, or Tab, and must never read
-the destination field's contents. A paste may borrow the clipboard only for
+the destination field's contents. Besides whether that field has focus, ouvi
+may ask it only where its text cursor is on screen (the selection's range and
+a rectangle, never text), to place the recording indicator there, and only
+during an into-app dictation after the user chose that position, which is off
+by default. A paste may borrow the clipboard only for
 that paste, writing with `currentHostOnly`, and puts the user's earlier
 contents back unless something else wrote to it in the meantime.
 
@@ -88,8 +92,10 @@ with `swiftc` and system frameworks. Keep the app native to macOS conventions
 (system colors, materials, standard controls, and Microphone-only permissions
 by default) rather than adding cross-platform layers or build frameworks.
 Accessibility may be requested only when the user turns on into-app delivery
-(§3), and nothing else may depend on it. Every other feature must work, and
-ouvi must stay fully usable, without it.
+(§3), and may be used only during an into-app dictation: to deliver its text
+and, if the user chose it, to place the recording indicator at the text cursor.
+Nothing else may depend on it. Every other feature must work, and ouvi must
+stay fully usable, without it.
 
 ## Governance
 
@@ -111,6 +117,15 @@ limitations rather than treating a written policy as executable enforcement.
   focused field is the main workflow gap compared with other dictation apps,
   and a separate, off-by-default shortcut keeps review as the default path and
   keeps every other feature free of Accessibility.
+- Proposed 2026-12-19, not yet agreed by the project owner (replace this
+  with the agreement date before merging): §3 and §7 allow an into-app
+  dictation to ask the focused field where its text cursor is on screen, to
+  place the recording indicator beside it. Rationale: the indicator is most
+  useful where the user is already looking. The read is geometry only (the
+  selection's range and a rectangle, never the field's text), happens only
+  during an into-app dictation, needs no permission beyond the one into-app
+  delivery already has, and is off by default: the indicator sits under the
+  menu bar unless the user chooses the cursor.
 
 ## Document ownership
 
