@@ -90,7 +90,12 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// Invalidates a pending timed hide.
     private var hideGeneration = 0
     /// The pill, orb or Ovo some shortcut dictations show instead of the panel.
-    private lazy var indicator = IndicatorPanel(presentation: presentation) { [weak self] in self?.expandIndicator() }
+    private lazy var indicator = IndicatorPanel(presentation: presentation,
+                                                expand: { [weak self] in self?.expandIndicator() },
+                                                moved: { [weak self] in self?.dropped = $0; self?.saveDropped() })
+    /// Where Ovo was dropped, until it is saved once no request needs the
+    /// settings it started with (`saveDropped`).
+    private var dropped: IndicatorOffset?
     /// The current shortcut request shows no panel while it works: the
     /// indicator, or only the menu bar ring. Review and issues still open it.
     private var compact = false
@@ -169,7 +174,9 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         stageObserver = presentation.$stage.receive(on: DispatchQueue.main)
             .sink { [weak self] stage in self?.reflect(stage) }
         pageObserver = preferences.$showingSettings.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] showing in
-            guard let self, !showing, !presentation.canRetry,
+            guard let self, !showing else { return }
+            saveDropped()
+            guard !presentation.canRetry,
                   case .issue(let issue) = presentation.stage, issue.settingsFix else { return }
             presentation.reset()
         }
@@ -238,6 +245,7 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func reflect(_ stage: DemoStage) {
         showDue()
         followPanel()
+        saveDropped()
         let symbol: String?, state: String
         switch stage {
         case .ready, .cancelled, .noSpeech: (symbol, state) = (nil, "Ready")
@@ -768,12 +776,27 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let mouse = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main
         else { return }
-        var visible = screen.visibleFrame
-        // Full screen hides the menu bar; stay below a notch all the same.
-        visible.size.height = min(visible.maxY, screen.frame.maxY - screen.safeAreaInsets.top) - visible.minY
-        let position = preferences.settings.flatMap { IndicatorPosition(rawValue: $0.indicatorPosition) } ?? .top
-        indicator.show(style, ovo: preferences.settings?.ovoEgg ?? .classic, theme: preferences.settings?.appTheme ?? .classic,
-                       at: .at(position, canvas: IndicatorPlacement.canvas(for: style), visible: visible))
+        let settings = preferences.settings
+        var position = settings.flatMap { IndicatorPosition(rawValue: $0.indicatorPosition) } ?? .top
+        var offset = settings?.indicatorOffset
+        if let dropped { (position, offset) = (.custom, dropped) }
+        let size = settings?.ovoScale ?? .medium
+        // Only Ovo can be dragged, so only Ovo goes where it was dropped.
+        indicator.show(style, ovo: settings?.ovoEgg ?? .classic, size: size, theme: settings?.appTheme ?? .classic,
+                       at: .at(position, canvas: IndicatorPlacement.canvas(for: style, size: size),
+                               visible: IndicatorPanel.visibleFrame(of: screen), offset: style == .ovo ? offset : nil))
+    }
+
+    /// Saves where Ovo was dropped, as the Custom position. Not while a
+    /// request is under way or may be retried, since every helper run checks
+    /// the settings it started with; nor over unsaved edits in Settings.
+    private func saveDropped() {
+        guard let dropped, !presentation.stage.active, !presentation.canRetry, !preferences.showingSettings,
+              !preferences.saving, var values = preferences.settings else { return }
+        self.dropped = nil
+        values.indicatorPosition = IndicatorPosition.custom.rawValue
+        values.indicatorOffset = dropped
+        preferences.save(values)
     }
 
     /// Ovo was clicked: the same request carries on in the full panel, with

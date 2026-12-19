@@ -76,9 +76,6 @@ struct OvoPose: Equatable {
 /// a crack runs across it as the provider works, and pops its top once the
 /// text is in. Drawn in the system's ink and the theme's colors, so it follows Dark Mode.
 struct OvoGlyph: View {
-    /// Its square, in points; the egg fills about four fifths of its height.
-    static let size: CGFloat = 52
-
     let glyph: IndicatorContent.Glyph
     var levels: [Float] = []
     var style = OvoStyle.classic
@@ -107,6 +104,17 @@ struct OvoGlyph: View {
         .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: glyph)
         .onChange(of: glyph, initial: true) { since = (glyph, Date()) }
         .accessibilityHidden(true)
+    }
+}
+
+extension OvoSize {
+    /// The mascot's square, in points; an egg fills about four fifths of its height.
+    var points: CGFloat {
+        switch self {
+        case .small: 40
+        case .medium: 52
+        case .large: 72
+        }
     }
 }
 

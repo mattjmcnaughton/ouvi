@@ -18,11 +18,29 @@ public typealias HelperRun = @Sendable (_ arguments: [String], _ input: Data?,
 public enum IndicatorStyle: String, CaseIterable, Sendable { case pill, orb, ovo, panel, off }
 
 /// Where the pill, orb or Ovo sits on the screen: centred under the menu bar,
-/// or at a side or corner.
+/// or at a side or corner. `custom` is where Ovo was last dropped
+/// (`StoredSettings.indicatorOffset`); the pill and the orb, which cannot be
+/// dragged, sit under the menu bar instead.
 public enum IndicatorPosition: String, CaseIterable, Sendable {
     case top, topLeft = "top_left", topRight = "top_right", left, right
     case bottomLeft = "bottom_left", bottom, bottomRight = "bottom_right"
+    case custom
 }
+
+/// Where Ovo was dropped, as fractions of the room it has to move in on the
+/// screen without its menu bar and Dock: 0 at the left or bottom edge, 1 at
+/// the right or top. Fractions keep it on screen at any display, resolution
+/// and size.
+public struct IndicatorOffset: Codable, Equatable, Sendable {
+    public var x: Double
+    public var y: Double
+    public init(x: Double, y: Double) { self.x = x; self.y = y }
+
+    public var valid: Bool { (0...1).contains(x) && (0...1).contains(y) }
+}
+
+/// How big Ovo and the other mascots draw. Medium is the original size.
+public enum OvoSize: String, CaseIterable, Sendable { case small, medium, large }
 
 /// Which egg the Ovo indicator draws. Every one has the same states and
 /// Reduce Motion behavior (`OvoPose`).
@@ -114,6 +132,10 @@ public struct StoredSettings: Equatable, Sendable, Codable {
     public var indicatorStyle = IndicatorStyle.pill.rawValue
     /// An `IndicatorPosition`, for the pill, the orb and Ovo.
     public var indicatorPosition = IndicatorPosition.top.rawValue
+    /// Where Ovo was last dropped, for the `custom` position; nil until it is.
+    public var indicatorOffset: IndicatorOffset?
+    /// An `OvoSize`, for the Ovo indicator.
+    public var ovoSize = OvoSize.medium.rawValue
     /// The record shortcut uses the indicator too, until review opens.
     public var indicatorForRecord = false
     /// An `OvoStyle`, for the Ovo indicator.
@@ -145,6 +167,7 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         case useStreaming, saveTranscripts, transcriptsDir, postprocess, cleanupProvider, cleanupBaseUrl, cleanupModel, pasteShortcut
         case playSounds, trackUsage, showCosts
         case indicatorStyle, indicatorPosition, indicatorForRecord, ovoStyle, theme
+        case indicatorOffset, ovoSize
         case postProcessingInstructions
         case checkForUpdates
     }
@@ -180,6 +203,8 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         indicatorStyle = try values.decodeIfPresent(String.self, forKey: .indicatorStyle) ?? IndicatorStyle.pill.rawValue
         indicatorPosition = try values.decodeIfPresent(String.self, forKey: .indicatorPosition)
             ?? IndicatorPosition.top.rawValue
+        indicatorOffset = try values.decodeIfPresent(IndicatorOffset.self, forKey: .indicatorOffset)
+        ovoSize = try values.decodeIfPresent(String.self, forKey: .ovoSize) ?? OvoSize.medium.rawValue
         indicatorForRecord = try values.decodeIfPresent(Bool.self, forKey: .indicatorForRecord) ?? false
         ovoStyle = try values.decodeIfPresent(String.self, forKey: .ovoStyle) ?? OvoStyle.classic.rawValue
         theme = try values.decodeIfPresent(String.self, forKey: .theme) ?? AppTheme.classic.rawValue
@@ -217,6 +242,8 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         try values.encode(showCosts, forKey: .showCosts)
         try values.encode(indicatorStyle, forKey: .indicatorStyle)
         try values.encode(indicatorPosition, forKey: .indicatorPosition)
+        try values.encode(indicatorOffset, forKey: .indicatorOffset)
+        try values.encode(ovoSize, forKey: .ovoSize)
         try values.encode(indicatorForRecord, forKey: .indicatorForRecord)
         try values.encode(ovoStyle, forKey: .ovoStyle)
         try values.encode(theme, forKey: .theme)

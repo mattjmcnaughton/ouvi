@@ -125,12 +125,21 @@ def smoke(root, server):
     save(b"config_invalid: settings", indicator_style="banner")
     save(b"config_invalid: settings", indicator_position="middle")
     save(b"config_invalid: settings", ovo_style="chick")
+    save(b"config_invalid: settings", ovo_size="huge")
     save(b"config_invalid: settings", theme="plaid")
+    # Where Ovo was dropped: fractions of the screen, so never off it.
+    for offset in ({"x": 1.5, "y": 0.5}, {"x": 0.5, "y": -0.1}):
+        save(b"config_invalid: settings", indicator_position="custom", indicator_offset=offset)
     save(indicator_style="ovo", indicator_position="bottom_right", indicator_for_record=True,
          ovo_style="ghost", theme="holiday")
     shown = json.loads(run(helper, "settings", "show"))["settings"]
     assert (shown["indicator_style"], shown["indicator_position"], shown["indicator_for_record"]) == ("ovo", "bottom_right", True)
     assert (shown["ovo_style"], shown["theme"]) == ("ghost", "holiday")
+    assert (shown["indicator_offset"], shown["ovo_size"]) == (None, "medium")
+    save(indicator_style="ovo", indicator_position="custom", indicator_offset={"x": 0.25, "y": 1}, ovo_size="large")
+    shown = json.loads(run(helper, "settings", "show"))["settings"]
+    assert (shown["indicator_position"], shown["indicator_offset"], shown["ovo_size"]) == \
+        ("custom", {"x": 0.25, "y": 1}, "large")
     save()
     run(helper, "postprocess", data=b"off", error=b"configuration")
     config = root / "config/ouvi/config.json"

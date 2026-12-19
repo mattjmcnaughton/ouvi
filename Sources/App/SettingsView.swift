@@ -79,7 +79,10 @@ struct SettingsView: View {
         var playSounds: Bool
         var indicatorStyle = IndicatorStyle.pill
         var indicatorPosition = IndicatorPosition.top
+        /// Where Ovo was dropped: kept as it is, since only a drag changes it.
+        var indicatorOffset: IndicatorOffset?
         var ovo = OvoStyle.classic
+        var ovoSize = OvoSize.medium
         var theme = AppTheme.classic
         var indicatorForRecord = false
         var checkForUpdates = false
@@ -118,7 +121,9 @@ struct SettingsView: View {
             playSounds = stored?.playSounds ?? true
             indicatorStyle = stored.flatMap { IndicatorStyle(rawValue: $0.indicatorStyle) } ?? .pill
             indicatorPosition = stored.flatMap { IndicatorPosition(rawValue: $0.indicatorPosition) } ?? .top
+            indicatorOffset = stored?.indicatorOffset
             ovo = stored?.ovoEgg ?? .classic
+            ovoSize = stored?.ovoScale ?? .medium
             theme = stored?.appTheme ?? .classic
             indicatorForRecord = stored?.indicatorForRecord ?? false
             checkForUpdates = stored?.checkForUpdates ?? false
@@ -151,7 +156,9 @@ struct SettingsView: View {
             result.playSounds = playSounds
             result.indicatorStyle = indicatorStyle.rawValue
             result.indicatorPosition = indicatorPosition.rawValue
+            result.indicatorOffset = indicatorOffset
             result.ovoStyle = ovo.rawValue
+            result.ovoSize = ovoSize.rawValue
             result.theme = theme.rawValue
             result.indicatorForRecord = indicatorForRecord
             result.checkForUpdates = checkForUpdates
@@ -358,7 +365,7 @@ struct SettingsView: View {
             if compact, let sample = IndicatorContent(stage: .recording, destination: "Notes") {
                 IndicatorView(style: draft.indicatorStyle, content: sample, levels: Self.sampleLevels,
                               started: Date(timeIntervalSinceReferenceDate: 0), clock: Date(timeIntervalSinceReferenceDate: 7),
-                              ovo: draft.ovo)
+                              ovo: draft.ovo, size: draft.ovoSize)
                     .accessibilityHidden(true)
             } else if draft.indicatorStyle == .off {
                 RingGlyph(glyph: .recording, levels: Self.sampleLevels).frame(width: 18, height: 18)
@@ -385,6 +392,15 @@ struct SettingsView: View {
                     Text("Hippo").tag(OvoStyle.hippo)
                 }.labelsHidden().fixedSize()
             }
+            HStack {
+                Text("Size")
+                Spacer()
+                Picker("Size", selection: $draft.ovoSize) {
+                    Text("Small").tag(OvoSize.small)
+                    Text("Medium").tag(OvoSize.medium)
+                    Text("Large").tag(OvoSize.large)
+                }.labelsHidden().pickerStyle(.segmented).fixedSize()
+            }
         }
         if compact {
             HStack {
@@ -400,7 +416,18 @@ struct SettingsView: View {
                     Text("Bottom left").tag(IndicatorPosition.bottomLeft)
                     Text("Bottom center").tag(IndicatorPosition.bottom)
                     Text("Bottom right").tag(IndicatorPosition.bottomRight)
+                    if draft.indicatorOffset != nil || draft.indicatorPosition == .custom {
+                        Divider()
+                        Text("Custom").tag(IndicatorPosition.custom)
+                    }
                 }.labelsHidden().fixedSize()
+            }
+            if draft.indicatorStyle == .ovo {
+                Text("Or drag it anywhere while it shows, and it stays there.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else if draft.indicatorPosition == .custom {
+                Text("Only a mascot can be dragged, so this sits under the menu bar.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
         if draft.indicatorStyle != .panel {
