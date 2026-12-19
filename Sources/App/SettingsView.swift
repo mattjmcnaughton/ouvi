@@ -69,6 +69,7 @@ struct SettingsView: View {
         var pasteShortcut = Shortcut.defaultPaste
         var playSounds: Bool
         var indicatorStyle = IndicatorStyle.pill
+        var indicatorPosition = IndicatorPosition.top
         var indicatorForRecord = false
         /// Other… chosen in the model menu, before a name is typed.
         var otherModel = false
@@ -98,6 +99,7 @@ struct SettingsView: View {
             pasteShortcut = stored?.pasteShortcut ?? Shortcut.defaultPaste
             playSounds = stored?.playSounds ?? true
             indicatorStyle = stored.flatMap { IndicatorStyle(rawValue: $0.indicatorStyle) } ?? .pill
+            indicatorPosition = stored.flatMap { IndicatorPosition(rawValue: $0.indicatorPosition) } ?? .top
             indicatorForRecord = stored?.indicatorForRecord ?? false
         }
 
@@ -124,6 +126,7 @@ struct SettingsView: View {
             result.pasteShortcut = pasteEnabled ? pasteShortcut : nil
             result.playSounds = playSounds
             result.indicatorStyle = indicatorStyle.rawValue
+            result.indicatorPosition = indicatorPosition.rawValue
             result.indicatorForRecord = indicatorForRecord
             return result
         }
@@ -288,6 +291,20 @@ struct SettingsView: View {
             }
             Text(Self.indicatorNote(draft.indicatorStyle)).font(.callout).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+        if compact {
+            HStack {
+                Text("Position")
+                Spacer()
+                Picker("Position", selection: $draft.indicatorPosition) {
+                    Text("Under the menu bar").tag(IndicatorPosition.top)
+                    Text("At the text cursor").tag(IndicatorPosition.cursor)
+                }.labelsHidden().fixedSize()
+            }
+            if draft.indicatorPosition == .cursor {
+                Text("ouvi asks the app where its text cursor is, never for its text. Apps that don’t say get the menu bar position.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
         if draft.indicatorStyle != .panel {
             Toggle(isOn: $draft.indicatorForRecord) { HStack { Text("Also for the record shortcut"); Spacer() } }
@@ -641,7 +658,7 @@ struct SettingsView: View {
                         }.controlSize(.small)
                     }
                 }
-                Text("ouvi reads only which field has focus, never its text. It never presses Return, and skips password fields.")
+                Text("ouvi reads only which field has focus\(cursorPlaced ? " and where its text cursor is" : ""), never its text. It never presses Return, and skips password fields.")
                     .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Link("How to allow it", destination: AutoPaste.guideURL).font(.system(size: 11))
             }
@@ -650,6 +667,11 @@ struct SettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             accessibilityAllowed = AutoPaste.trusted
         }
+    }
+
+    /// The indicator is set to sit at the text cursor, which asks the app for it.
+    private var cursorPlaced: Bool {
+        draft.indicatorPosition == .cursor && (draft.indicatorStyle == .pill || draft.indicatorStyle == .orb)
     }
 
     private func shortcutRow(_ label: String, placeholder: String, text: Binding<String>) -> some View {

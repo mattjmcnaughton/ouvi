@@ -55,12 +55,15 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   `IndicatorView.swift` and `IndicatorPlacement.swift` are the compact
   recording indicator a shortcut dictation may show instead of the panel: a
   pill or an orb built on the menu bar ring (`RingGlyph`, `RingBars`), under
-  the menu bar. `MenuBar/IndicatorPanel.swift` is its clear, click-through
-  window, which never becomes key. The `indicator_style` (`pill`, `orb`,
-  `panel`, `off`) and `indicator_for_record` settings choose it; the record
+  the menu bar or beside the text cursor. `MenuBar/IndicatorPanel.swift` is its
+  clear, click-through window, which never becomes key. The
+  `indicator_style` (`pill`, `orb`, `panel`, `off`), `indicator_position`
+  (`top`, `cursor`) and `indicator_for_record` settings choose it; the record
   shortcut keeps the panel unless `indicator_for_record` is on. The indicator
-  has no controls and uses no Accessibility: review and issues always open
-  the panel.
+  has no controls: review and issues always open the panel. The cursor
+  position comes from `AutoPaste.caretRect`, which asks only for the selection
+  range and a rectangle, and only for an into-app dictation with the cursor
+  position chosen (constitution §3).
   `--synthetic-demo` enables synthetic demo controls; normal launch never falls
   back to fake results. `Setup.swift` and `SetupView.swift` are the first-run
   pages in the popover (provider and key, microphone prompt and a live meter

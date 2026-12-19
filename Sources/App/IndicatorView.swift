@@ -229,6 +229,8 @@ private struct BehindWindowMaterial: NSViewRepresentable {
 @MainActor
 final class IndicatorModel: ObservableObject {
     @Published var style = IndicatorStyle.pill
+    /// Where the indicator sits inside its clear window.
+    @Published var alignment = Alignment.top
     @Published var shown = false
 }
 
@@ -245,7 +247,7 @@ struct IndicatorHost: View {
     var body: some View {
         let current = IndicatorContent(stage: presentation.stage, destination: presentation.destination,
                                        listening: presentation.recordingStarted != nil)
-        ZStack(alignment: .top) {
+        ZStack(alignment: model.alignment) {
             Color.clear
             if model.shown, let content = current ?? last {
                 IndicatorView(style: model.style, content: content, levels: presentation.levels,

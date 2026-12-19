@@ -17,6 +17,10 @@ public typealias HelperRun = @Sendable (_ arguments: [String], _ input: Data?,
 /// (`IndicatorView`), the full panel, or only the menu bar ring.
 public enum IndicatorStyle: String, CaseIterable, Sendable { case pill, orb, panel, off }
 
+/// Where the pill or orb sits: under the menu bar, or beside the text cursor
+/// of the field an into-app dictation is going to.
+public enum IndicatorPosition: String, CaseIterable, Sendable { case top, cursor }
+
 /// The settings file as the backend reads it (`ouvi settings show`).
 public struct StoredSettings: Equatable, Sendable, Codable {
     /// Retained for decoding so the helper can reject local configurations.
@@ -54,6 +58,8 @@ public struct StoredSettings: Equatable, Sendable, Codable {
     var playSounds = true
     /// An `IndicatorStyle`: what into-app dictation shows while it works.
     public var indicatorStyle = IndicatorStyle.pill.rawValue
+    /// An `IndicatorPosition`, for the pill and the orb.
+    public var indicatorPosition = IndicatorPosition.top.rawValue
     /// The record shortcut uses the indicator too, until review opens.
     public var indicatorForRecord = false
 
@@ -78,7 +84,7 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         case copyShortcut, dismissShortcut, transcriptionMode, provider, baseUrl, externalModel, sendVocabulary
         case useStreaming, saveTranscripts, transcriptsDir, postprocess, cleanupProvider, cleanupBaseUrl, cleanupModel, pasteShortcut
         case playSounds
-        case indicatorStyle, indicatorForRecord
+        case indicatorStyle, indicatorPosition, indicatorForRecord
     }
 
     /// Shortcuts and transcription default when absent, as from a helper built before them.
@@ -107,6 +113,8 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         pasteShortcut = try values.decodeIfPresent(String.self, forKey: .pasteShortcut)
         playSounds = try values.decodeIfPresent(Bool.self, forKey: .playSounds) ?? true
         indicatorStyle = try values.decodeIfPresent(String.self, forKey: .indicatorStyle) ?? IndicatorStyle.pill.rawValue
+        indicatorPosition = try values.decodeIfPresent(String.self, forKey: .indicatorPosition)
+            ?? IndicatorPosition.top.rawValue
         indicatorForRecord = try values.decodeIfPresent(Bool.self, forKey: .indicatorForRecord) ?? false
     }
 
@@ -137,6 +145,7 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         try values.encode(pasteShortcut, forKey: .pasteShortcut)
         try values.encode(playSounds, forKey: .playSounds)
         try values.encode(indicatorStyle, forKey: .indicatorStyle)
+        try values.encode(indicatorPosition, forKey: .indicatorPosition)
         try values.encode(indicatorForRecord, forKey: .indicatorForRecord)
     }
 

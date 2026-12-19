@@ -63,7 +63,7 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// A shortcut's request is waiting for its microphone before the panel shows.
     private var panelDue = false
     /// The same wait, for a request that shows the indicator instead.
-    private var indicatorDue: IndicatorStyle?
+    private var indicatorDue: (style: IndicatorStyle, caret: CGRect?)?
     /// The hints for the request the panel shows: its own chord, and where an
     /// into-app request will put the text.
     private var panelHints: PanelShortcuts?
@@ -580,6 +580,7 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         compact = false
         let style = preferences.settings?.indicator(intoApp: intoApp) ?? .panel
         var destination: String?
+        var caret: CGRect?
         if intoApp {
             let target = AutoPaste.focusedTextField()
             if case .failure(let refusal) = target, refusal != .noTextField {
@@ -595,6 +596,10 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             let live = preferences.settings.map { $0.useStreaming && $0.provider != "openrouter" } ?? false
             destination = delivery.appName.map { live ? "Types into \($0) as you speak." : "Pastes into \($0) when done." }
                 ?? "No text field has focus, so this opens for review."
+            if case .success(let field) = target, style == .pill || style == .orb,
+               preferences.settings?.indicatorPosition == IndicatorPosition.cursor.rawValue {
+                caret = AutoPaste.caretRect(field)
+            }
         }
         if style == .panel {
             indicator.hide()
@@ -609,7 +614,7 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             if popover.isShown { popover.close() }
             hideGeneration += 1
             compact = true
-            if style != .off { indicatorDue = style }
+            if style != .off { indicatorDue = (style, caret) }
         }
         // The microphone opens first and the panel or the indicator follows it,
         // so drawing never delays the first words, and what shows arrives
@@ -633,7 +638,7 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         guard stage != .ready else { return }
         if let pending {
             // Review and issues are not the indicator's; `followPanel` opens the panel.
-            if IndicatorContent(stage: stage, destination: nil) != nil { showIndicator(pending) }
+            if IndicatorContent(stage: stage, destination: nil) != nil { showIndicator(pending.style, caret: pending.caret) }
             return
         }
         showPanel()
@@ -735,15 +740,24 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
-    /// Under the menu bar of the screen with the pointer.
-    private func showIndicator(_ style: IndicatorStyle) {
+    /// At the text cursor when the app reported it; otherwise under the menu
+    /// bar of the screen with the pointer.
+    private func showIndicator(_ style: IndicatorStyle, caret: CGRect?) {
+        if let caret, let primary = NSScreen.screens.first {
+            let rect = IndicatorPlacement.flipped(caret, primaryHeight: primary.frame.height)
+            if let screen = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: rect.midX, y: rect.midY)) }) {
+                let width = style == .orb ? IndicatorPlacement.height : IndicatorPlacement.pillWidth
+                indicator.show(style, at: .caret(rect, width: width, visible: screen.visibleFrame))
+                return
+            }
+        }
         let mouse = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main
         else { return }
         var visible = screen.visibleFrame
         // Full screen hides the menu bar; stay below a notch all the same.
         visible.size.height = min(visible.maxY, screen.frame.maxY - screen.safeAreaInsets.top) - visible.minY
-        indicator.show(style, frame: IndicatorPlacement.top(visible: visible))
+        indicator.show(style, at: .top(visible: visible))
     }
 
     /// Follows the newest stage, in the compact indicator or the panel. Active

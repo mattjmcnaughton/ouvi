@@ -121,11 +121,12 @@ def smoke(root, server):
     # Into-app delivery stays off unless set, and its chord must be valid and unique.
     for chord in ("ctrl+option+space", "space"):
         save(b"config_invalid: settings", paste_shortcut=chord)
-    # The recording indicator's style is a closed set.
+    # The recording indicator's style and position are closed sets.
     save(b"config_invalid: settings", indicator_style="banner")
-    save(indicator_style="orb", indicator_for_record=True)
+    save(b"config_invalid: settings", indicator_position="bottom")
+    save(indicator_style="orb", indicator_position="cursor", indicator_for_record=True)
     shown = json.loads(run(helper, "settings", "show"))["settings"]
-    assert (shown["indicator_style"], shown["indicator_for_record"]) == ("orb", True)
+    assert (shown["indicator_style"], shown["indicator_position"], shown["indicator_for_record"]) == ("orb", "cursor", True)
     save()
     run(helper, "postprocess", data=b"off", error=b"configuration")
     config = root / "config/ouvi/config.json"

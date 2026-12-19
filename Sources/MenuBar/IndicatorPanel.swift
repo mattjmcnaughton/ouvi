@@ -28,10 +28,11 @@ final class IndicatorPanel {
         panel.contentView = host
     }
 
-    func show(_ style: IndicatorStyle, frame: CGRect) {
+    func show(_ style: IndicatorStyle, at placement: IndicatorPlacement) {
         generation += 1
         model.style = style
-        panel.setFrame(frame, display: false)
+        model.alignment = placement.alignment
+        panel.setFrame(placement.frame, display: false)
         panel.orderFrontRegardless()
         model.shown = true
     }
