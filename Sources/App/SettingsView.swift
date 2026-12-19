@@ -68,6 +68,8 @@ struct SettingsView: View {
         var pasteEnabled = false
         var pasteShortcut = Shortcut.defaultPaste
         var playSounds: Bool
+        var indicatorStyle = IndicatorStyle.pill
+        var indicatorForRecord = false
         /// Other… chosen in the model menu, before a name is typed.
         var otherModel = false
 
@@ -95,6 +97,8 @@ struct SettingsView: View {
             pasteEnabled = stored?.pasteShortcut != nil
             pasteShortcut = stored?.pasteShortcut ?? Shortcut.defaultPaste
             playSounds = stored?.playSounds ?? true
+            indicatorStyle = stored.flatMap { IndicatorStyle(rawValue: $0.indicatorStyle) } ?? .pill
+            indicatorForRecord = stored?.indicatorForRecord ?? false
         }
 
         var stored: StoredSettings {
@@ -119,6 +123,8 @@ struct SettingsView: View {
             result.cleanupModel = chat.isEmpty ? nil : chat
             result.pasteShortcut = pasteEnabled ? pasteShortcut : nil
             result.playSounds = playSounds
+            result.indicatorStyle = indicatorStyle.rawValue
+            result.indicatorForRecord = indicatorForRecord
             return result
         }
 
@@ -219,6 +225,8 @@ struct SettingsView: View {
                         Toggle(isOn: $draft.playSounds) { HStack { Text("Play sounds when recording starts and stops"); Spacer() } }
                             .toggleStyle(.switch)
                         Divider()
+                        indicatorSettings
+                        Divider()
                         transcriptSettings
                         if let path = preferences.settingsPath {
                             Divider()
@@ -256,6 +264,53 @@ struct SettingsView: View {
         .onChange(of: preferences.settingsRevision) { draft = Draft(preferences.settings) }
         .onChange(of: section) { enteringKey = false; newKey = "" }
         .onChange(of: [draft.baseURL, draft.cleanupURL, draft.cleanupProvider]) { enteringKey = false; newKey = "" }
+    }
+
+    /// What a shortcut dictation shows while it works. The sample is the real
+    /// view with made-up levels; it never listens.
+    @ViewBuilder private var indicatorSettings: some View {
+        let compact = draft.indicatorStyle == .pill || draft.indicatorStyle == .orb
+        field("While dictating into an app, show") {
+            Picker("Indicator", selection: $draft.indicatorStyle) {
+                Text("Pill").tag(IndicatorStyle.pill)
+                Text("Orb").tag(IndicatorStyle.orb)
+                Text("Panel").tag(IndicatorStyle.panel)
+                Text("Menu bar").tag(IndicatorStyle.off)
+            }.pickerStyle(.segmented).labelsHidden()
+        }
+        VStack(alignment: .leading, spacing: 8) {
+            if compact, let sample = IndicatorContent(stage: .recording, destination: "Notes") {
+                IndicatorView(style: draft.indicatorStyle, content: sample, levels: Self.sampleLevels,
+                              started: Date(timeIntervalSinceReferenceDate: 0), clock: Date(timeIntervalSinceReferenceDate: 7))
+                    .accessibilityHidden(true)
+            } else if draft.indicatorStyle == .off {
+                RingGlyph(glyph: .recording, levels: Self.sampleLevels).frame(width: 18, height: 18)
+            }
+            Text(Self.indicatorNote(draft.indicatorStyle)).font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if draft.indicatorStyle != .panel {
+            Toggle(isOn: $draft.indicatorForRecord) { HStack { Text("Also for the record shortcut"); Spacer() } }
+                .toggleStyle(.switch)
+            Text(draft.indicatorForRecord ? "Review still opens in the panel when the transcript is ready."
+                 : "The record shortcut shows the full panel.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        if !draft.pasteEnabled && !(draft.indicatorForRecord && draft.indicatorStyle != .panel) {
+            Text("Dictate into apps is off in Shortcuts, so nothing uses this yet.")
+                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private static let sampleLevels: [Float] = [0.1, 0.35, 0.7, 0.9, 0.5, 0.2, 0.1, 0.45, 0.8, 0.6, 0.3, 0.75, 0.95, 0.55]
+
+    private static func indicatorNote(_ style: IndicatorStyle) -> String {
+        switch style {
+        case .pill: return "One line: level, time and where the text goes."
+        case .orb: return "Only the ring, following your voice."
+        case .panel: return "The full panel, with Stop and Cancel buttons."
+        case .off: return "No window. The menu bar ring turns red and follows your voice."
+        }
     }
 
     @ViewBuilder private var transcriptSettings: some View {

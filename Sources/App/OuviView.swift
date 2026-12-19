@@ -108,7 +108,7 @@ public struct OuviView: View {
         // put while the line above it and the buttons below follow the stage.
         case .awaitingAdmission, .recording, .transcribing, .cleaning: return "capture"
         case .fallback: return "review"
-        case .cancelled, .noSpeech, .issue: return "message"
+        case .cancelled, .noSpeech, .delivered, .issue: return "message"
         }
     }
 
@@ -151,6 +151,12 @@ public struct OuviView: View {
         case .cancelled:
             message("Recording cancelled", symbol: "mic.slash", detail: "Audio or text already sent can’t be recalled.")
             back
+        case .delivered:
+            // Shown for a moment in the panel; the shell returns to Ready.
+            VStack(spacing: 10) {
+                RingGlyph(glyph: .done).frame(width: 52, height: 52)
+                title(presentation.destination.map { "Inserted into \($0)" } ?? "Inserted")
+            }.padding(.vertical, 8)
         case .noSpeech:
             message("No speech detected", symbol: "waveform.slash", detail: "Check the input volume on your microphone and try again.")
             back
@@ -378,7 +384,7 @@ public struct OuviView: View {
     }
 }
 
-private struct ElapsedTime: View {
+struct ElapsedTime: View {
     let started: Date?
     let clock: Date?
 

@@ -62,6 +62,8 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var panelShown = false
     /// A shortcut's request is waiting for its microphone before the panel shows.
     private var panelDue = false
+    /// The same wait, for a request that shows the indicator instead.
+    private var indicatorDue: IndicatorStyle?
     /// The hints for the request the panel shows: its own chord, and where an
     /// into-app request will put the text.
     private var panelHints: PanelShortcuts?
@@ -83,6 +85,12 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var shortcuts: GlobalShortcuts?
     /// Invalidates a pending timed hide.
     private var hideGeneration = 0
+    /// The pill or orb some shortcut dictations show instead of the panel.
+    private lazy var indicator = IndicatorPanel(presentation: presentation)
+    /// The current shortcut request shows no panel while it works: the
+    /// indicator, or only the menu bar ring. Review and issues still open it.
+    private var compact = false
+    private var levelObserver: AnyCancellable?
     private var settingsObserver: AnyCancellable?
     private var copyObserver: AnyCancellable?
     private var sizeObserver: AnyCancellable?
@@ -182,8 +190,11 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func showPopover() {
         guard let button = statusItem.button else { return }
+        // The popover shows the whole request, and its review if one follows.
+        compact = false
+        indicator.hide()
         // The same surface, in the same state, moves back from the panel.
-        panelDue = false
+        (panelDue, indicatorDue) = (false, nil)
         hidePanel(returnFocus: false)
         limitPages(to: button.window?.screen)
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
@@ -218,11 +229,15 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     private func reflect(_ stage: DemoStage) {
-        showDuePanel()
+        showDue()
         followPanel()
         let symbol: String?, state: String
         switch stage {
         case .ready, .cancelled, .noSpeech: (symbol, state) = (nil, "Ready")
+        case .delivered:
+            (symbol, state) = ("checkmark.circle", presentation.destination.map { "Inserted into \($0)" } ?? "Inserted")
+            // Long enough to read, then Ready, which closes whatever showed it.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [presentation] in presentation.acknowledgeDelivery() }
         case .awaitingAdmission: (symbol, state) = (nil, "Preparing to record")
         case .recording: (symbol, state) = (nil, "Recording")
         case .transcribing: (symbol, state) = (nil, "Transcribing")
@@ -434,7 +449,22 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         keysObserver = preferences.$apiKeys.dropFirst().receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.checkSetup() }
         listeningObserver = presentation.$recordingStarted.compactMap { $0 }.receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.showDuePanel() }
+            .sink { [weak self] _ in
+                guard let self else { return }
+                showDue()
+                // The microphone is open before the helper admits the request,
+                // and the menu bar says so as the panel and the indicator do.
+                if presentation.stage == .awaitingAdmission {
+                    statusItem.button?.image = StatusIcon.ring(recording: true, accessibilityDescription: Preferences.appName)
+                }
+            }
+        // The menu bar ring's bars follow the voice, as the indicator's do.
+        levelObserver = presentation.$levels.receive(on: DispatchQueue.main).sink { [weak self] levels in
+            guard let self, presentation.stage == .recording,
+                  !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+            statusItem.button?.image = StatusIcon.ring(recording: true, levels: levels,
+                                                       accessibilityDescription: Preferences.appName)
+        }
         copyObserver = presentation.$copied.receive(on: DispatchQueue.main).sink { [weak self] copied in
             guard let self, copied else { return }
             // Every full-transcript copy: Copy all, its chord, or Select All then Copy.
@@ -493,7 +523,7 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         case .record, .paste:
             let phase: ShortcutGesture.Phase
             switch stage {
-            case .ready, .cancelled, .noSpeech: phase = .idle
+            case .ready, .cancelled, .noSpeech, .delivered: phase = .idle
             case .awaitingAdmission: phase = .preparing
             case .recording: phase = .recording
             default: phase = .other // Transcribing, review or an issue: never lose text.
@@ -528,9 +558,10 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
-    /// The Record button's path, shown in the panel instead of the popover.
-    /// Into the app: the text field focused now is the only place the text
-    /// may go, and only if it still has focus when the text arrives.
+    /// The Record button's path, shown in the panel or the compact indicator
+    /// instead of the popover. Into the app: the text field focused now is the
+    /// only place the text may go, and only if it still has focus when the
+    /// text arrives.
     private func startFromShortcut(intoApp: Bool = false) {
         // Before a provider is set up or the microphone answered, the shortcut
         // opens setup where it can be finished, not an error.
@@ -545,6 +576,9 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         preferences.close()
         delivery = nil
         panelHints = nil
+        (panelDue, indicatorDue) = (false, nil)
+        compact = false
+        let style = preferences.settings?.indicator(intoApp: intoApp) ?? .panel
         var destination: String?
         if intoApp {
             let target = AutoPaste.focusedTextField()
@@ -562,29 +596,46 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             destination = delivery.appName.map { live ? "Types into \($0) as you speak." : "Pastes into \($0) when done." }
                 ?? "No text field has focus, so this opens for review."
         }
-        if let registered {
-            let display = intoApp ? (pasteDisplay ?? registered.record) : registered.record
-            panelHints = PanelShortcuts(record: display, cancel: registered.cancel, destination: destination)
+        if style == .panel {
+            indicator.hide()
+            if let registered {
+                let display = intoApp ? (pasteDisplay ?? registered.record) : registered.record
+                panelHints = PanelShortcuts(record: display, cancel: registered.cancel, destination: destination)
+            }
+            panelDue = true
+        } else {
+            // Nothing to click and nothing takes the keyboard: the app keeps both.
+            hidePanel(returnFocus: false)
+            if popover.isShown { popover.close() }
+            hideGeneration += 1
+            compact = true
+            if style != .off { indicatorDue = style }
         }
-        // The microphone opens first and the panel follows it, so drawing the
-        // panel never delays the first words, and it arrives already Listening.
-        // A microphone slow to open, or a request already under way, shows it
-        // anyway.
+        // The microphone opens first and the panel or the indicator follows it,
+        // so drawing never delays the first words, and what shows arrives
+        // already recording. A microphone slow to open, or a request already
+        // under way, shows it anyway.
         dictation.record(source: .shortcut, delivery: delivery)
-        panelDue = true
-        showDuePanel()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.showDuePanel(waiting: false) }
+        showDue()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.showDue(waiting: false) }
     }
 
-    /// Shows the panel a shortcut asked for once there is something to show:
-    /// the open microphone, or whatever the request came to instead.
-    private func showDuePanel(waiting: Bool = true) {
-        guard panelDue else { return }
+    /// Shows the panel or the indicator a shortcut asked for once there is
+    /// something to show: the open microphone, or whatever the request came to
+    /// instead.
+    private func showDue(waiting: Bool = true) {
+        guard panelDue || indicatorDue != nil else { return }
         let stage = presentation.stage
         if waiting, stage == .awaitingAdmission, presentation.recordingStarted == nil { return }
-        panelDue = false
+        let pending = indicatorDue
+        (panelDue, indicatorDue) = (false, nil)
         // Ready: the request ended before it showed anything.
         guard stage != .ready else { return }
+        if let pending {
+            // Review and issues are not the indicator's; `followPanel` opens the panel.
+            if IndicatorContent(stage: stage, destination: nil) != nil { showIndicator(pending) }
+            return
+        }
         showPanel()
         followPanel()
     }
@@ -684,13 +735,49 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
-    /// Follows the newest stage. Active work never takes the keyboard; review
-    /// and issues do, without activating Ouvi.
+    /// Under the menu bar of the screen with the pointer.
+    private func showIndicator(_ style: IndicatorStyle) {
+        let mouse = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main
+        else { return }
+        var visible = screen.visibleFrame
+        // Full screen hides the menu bar; stay below a notch all the same.
+        visible.size.height = min(visible.maxY, screen.frame.maxY - screen.safeAreaInsets.top) - visible.minY
+        indicator.show(style, frame: IndicatorPlacement.top(visible: visible))
+    }
+
+    /// Follows the newest stage, in the compact indicator or the panel. Active
+    /// work never takes the keyboard; review and issues do, in the panel,
+    /// without activating Ouvi.
     private func followPanel() {
-        guard panelShown else { return }
         let stage = presentation.stage
+        if compact {
+            switch stage {
+            case .awaitingAdmission, .recording, .transcribing, .cleaning, .delivered:
+                return // Delivered is acknowledged into Ready by `reflect`.
+            case .cancelled, .noSpeech:
+                hideGeneration += 1
+                let generation = hideGeneration
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
+                    guard let self, hideGeneration == generation, presentation.stage == stage else { return }
+                    compact = false
+                    indicator.hide()
+                }
+                return
+            case .ready:
+                compact = false
+                indicator.hide()
+                return
+            case .fallback, .issue:
+                // Review and issues need buttons and the keyboard.
+                compact = false
+                indicator.hide()
+                showPanel()
+            }
+        }
+        guard panelShown else { return }
         switch stage {
-        case .awaitingAdmission, .recording, .transcribing, .cleaning:
+        case .awaitingAdmission, .recording, .transcribing, .cleaning, .delivered:
             panel.orderFrontRegardless()
         case .fallback, .issue:
             panel.makeKeyAndOrderFront(nil)

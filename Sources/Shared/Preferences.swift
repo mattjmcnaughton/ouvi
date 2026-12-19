@@ -13,6 +13,10 @@ public typealias HelperRun = @Sendable (_ arguments: [String], _ input: Data?,
                                         _ line: @escaping @Sendable (String) -> Void) async -> HelperExit
 
 
+/// How a shortcut dictation shows itself while it works: a pill or an orb
+/// (`IndicatorView`), the full panel, or only the menu bar ring.
+public enum IndicatorStyle: String, CaseIterable, Sendable { case pill, orb, panel, off }
+
 /// The settings file as the backend reads it (`ouvi settings show`).
 public struct StoredSettings: Equatable, Sendable, Codable {
     /// Retained for decoding so the helper can reject local configurations.
@@ -48,6 +52,10 @@ public struct StoredSettings: Equatable, Sendable, Codable {
     public var pasteShortcut: String?
     /// A short sound when recording starts and when it stops.
     var playSounds = true
+    /// An `IndicatorStyle`: what into-app dictation shows while it works.
+    public var indicatorStyle = IndicatorStyle.pill.rawValue
+    /// The record shortcut uses the indicator too, until review opens.
+    public var indicatorForRecord = false
 
     public var external: Bool { transcriptionMode == "external" }
 
@@ -70,6 +78,7 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         case copyShortcut, dismissShortcut, transcriptionMode, provider, baseUrl, externalModel, sendVocabulary
         case useStreaming, saveTranscripts, transcriptsDir, postprocess, cleanupProvider, cleanupBaseUrl, cleanupModel, pasteShortcut
         case playSounds
+        case indicatorStyle, indicatorForRecord
     }
 
     /// Shortcuts and transcription default when absent, as from a helper built before them.
@@ -97,6 +106,8 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         cleanupModel = try values.decodeIfPresent(String.self, forKey: .cleanupModel)
         pasteShortcut = try values.decodeIfPresent(String.self, forKey: .pasteShortcut)
         playSounds = try values.decodeIfPresent(Bool.self, forKey: .playSounds) ?? true
+        indicatorStyle = try values.decodeIfPresent(String.self, forKey: .indicatorStyle) ?? IndicatorStyle.pill.rawValue
+        indicatorForRecord = try values.decodeIfPresent(Bool.self, forKey: .indicatorForRecord) ?? false
     }
 
     /// A missing `model_id` keeps the file's; a null `base_url` or
@@ -125,6 +136,8 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         try values.encode(cleanupModel, forKey: .cleanupModel)
         try values.encode(pasteShortcut, forKey: .pasteShortcut)
         try values.encode(playSounds, forKey: .playSounds)
+        try values.encode(indicatorStyle, forKey: .indicatorStyle)
+        try values.encode(indicatorForRecord, forKey: .indicatorForRecord)
     }
 
     /// Every configured shortcut: the four always present, then the paste one when on.

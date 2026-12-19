@@ -44,6 +44,8 @@ public enum DemoIssue: String, CaseIterable {
 
 public enum DemoStage: Equatable {
     case ready, awaitingAdmission, recording, transcribing, cleaning, fallback, cancelled, noSpeech
+    /// The into-app shortcut's transcript is in the app: shown briefly, nothing to review.
+    case delivered
     case issue(DemoIssue)
 
     var active: Bool { [.awaitingAdmission, .recording, .transcribing, .cleaning].contains(self) }
@@ -81,6 +83,9 @@ public final class Presentation: ObservableObject {
     /// bounded display value, never audio; discarded with the request.
     @Published public private(set) var levels: [Float] = []
     @Published var livePreview = ""
+    /// The app an into-app request's text is going into, or went into; nil
+    /// for review, and when no text field had focus.
+    @Published public private(set) var destination: String?
     public static let levelCount = 44
     public private(set) var requestID: UUID?
     private var discardEditor: (() -> Void)?
@@ -90,8 +95,9 @@ public final class Presentation: ObservableObject {
         editorLabel = editorMode == .vim ? "Vim · Normal" : "Standard"
     }
 
-    @discardableResult public func reserve() -> UUID {
+    @discardableResult public func reserve(destination: String? = nil) -> UUID {
         reset()
+        self.destination = destination
         let id = UUID()
         requestID = id
         stage = .awaitingAdmission
@@ -167,13 +173,23 @@ public final class Presentation: ObservableObject {
         self.pasteNote = pasteNote
         alternate = cleaned == nil ? nil : text
         transcript = cleaned ?? text
+        destination = nil // In review, not in the app.
         stage = .fallback // Review; into-app delivery ends in `delivered` instead.
     }
 
-    /// The into-app shortcut's transcript is in the app: nothing to review.
+    /// The into-app shortcut's transcript is in the app: nothing to review,
+    /// and nothing of it is kept here. The shell returns this to Ready.
     func delivered(requestID: UUID) {
         guard self.requestID == requestID, stage == .transcribing || stage == .cleaning else { return }
+        let destination = destination
         reset()
+        self.destination = destination
+        stage = .delivered
+    }
+
+    /// The Pasted confirmation has been shown long enough.
+    public func acknowledgeDelivery() {
+        if stage == .delivered { reset() }
     }
 
     func showOriginal(_ original: Bool) {
@@ -216,6 +232,7 @@ public final class Presentation: ObservableObject {
         provider = nil
         endpointHost = nil
         livePreview = ""
+        destination = nil
         requestID = nil
         editorID = UUID()
         discardEditor?()

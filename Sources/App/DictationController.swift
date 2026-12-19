@@ -68,7 +68,7 @@ public final class DictationController {
     /// `delivery` sends the transcript into the focused app instead of review.
     func record(source: RecordingSource = .button, delivery: AppDelivery? = nil) {
         guard !presentation.stage.active, !presentation.canRetry else { return }
-        let id = presentation.reserve()
+        let id = presentation.reserve(destination: delivery?.appName)
         let request = makeRequest()
         self.request = request
         self.delivery = delivery

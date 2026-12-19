@@ -160,10 +160,18 @@ final class DictationTests: XCTestCase {
             try await wait { request.result != nil }
             request.result?.resume(returning: "Into the app.")
             try await wait { model.stage != .transcribing }
+            XCTAssertEqual(model.destination, refusal == nil ? "TextEdit" : nil,
+                           "only a transcript that went into the app names it afterwards")
             if refusal == nil {
                 XCTAssertEqual(pasted, ["Into the app."])
+                XCTAssertEqual(model.stage, .delivered)
+                XCTAssertNil(model.transcript, "a delivered transcript is not kept for review")
+                var clipboard = "Existing clipboard"
+                model.copy { clipboard = $0; return true }
+                XCTAssertEqual(clipboard, "Existing clipboard")
+                model.acknowledgeDelivery()
                 XCTAssertEqual(model.stage, .ready)
-                XCTAssertNil(model.transcript)
+                XCTAssertNil(model.destination)
             } else {
                 XCTAssertEqual(pasted, [], "a moved focus never receives the paste")
                 XCTAssertEqual(model.stage, .fallback)
