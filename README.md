@@ -39,6 +39,12 @@ xattr -dr com.apple.quarantine /Applications/ouvi.app
 
 You only do this once per install. [Permissions](docs/PERMISSIONS.md) walks through each permission ouvi uses, why it needs it, and how to check or revoke it.
 
+### Updates
+
+Homebrew is the only way ouvi updates. Right-click the menu bar icon and choose **Check for Updates…**, or turn on **Check for updates daily** in Settings › General (off by default). When the tap has a newer version, the icon gets a dot and the popover offers **Install…**. After you confirm, ouvi runs `brew update` and `brew upgrade --cask mattjmcnaughton/tap/ouvi`, then reopens as the new version. A copy you didn't install with the cask, such as a build from source, says so and changes nothing.
+
+Each ouvi build is signed ad hoc, so Homebrew puts the quarantine flag back on every upgrade. An upgrade from ouvi's menu removes it before reopening, as the command above does. If you run `brew upgrade` yourself, Gatekeeper blocks the next launch until you allow ouvi again. Either way, macOS may ask again for microphone access, and for Accessibility if you dictate into apps. Homebrew's output from the last in-app upgrade is in `~/.local/state/ouvi/logs/update.log`.
+
 ## Set up
 
 The first time ouvi opens, its popover walks you through three short steps:
@@ -115,6 +121,7 @@ Both start **off**, separately, in **Settings › General**.
 - If a batch upload fails, ouvi keeps that recording in memory. **Try again** resends it with the original settings, which must still match. The provider may have received the first attempt. Success, Dismiss, Cancel, or quitting releases the recording. Streaming keeps no replay copy, so record again if it fails.
 - Recordings stay in memory and are never written to disk.
 - A short-lived helper inside the app (`Contents/Helpers/ouvi`) does all networking and Keychain access, so the menu bar app itself never talks to the network.
+- Checking for updates, from the menu or daily if you turn it on, downloads ouvi's cask file from its Homebrew tap on GitHub. GitHub sees your IP address and macOS's standard user agent; nothing about you or what you dictate is sent. A copy Homebrew didn't install never checks.
 - Vocabulary hints are sent only to Speech if you turn on **Send vocabulary to provider** in Settings › Writing.
 - Settings live in `~/.config/ouvi/config.json` and logs in `~/.local/state/ouvi/logs/`. Logs record fixed event names, durations, and sizes, never audio, transcripts, file names, or endpoint addresses.
 - The opt-in usage log is `~/.local/state/ouvi/usage/usage.jsonl` (`0600` in a `0700` folder), one JSON line per request with the metadata above. It shows when you dictated and for how long, so treat it like the logs. It moves aside to `usage.jsonl.1` past 4 MB, so at most two files are kept.
@@ -141,6 +148,7 @@ ouvi transcripts show 2            # print number 2
 ouvi usage --days 30               # requests, audio, bytes and tokens by model, and costs if shown
 ouvi usage price custom my-model --per-minute 0.006  # or --per-million IN OUT, or --remove
 ouvi usage clear --yes             # delete the usage log
+ouvi update check                  # installed and latest version, as JSON
 ouvi uninstall --yes              # delete settings, logs, default history and keys
 ```
 

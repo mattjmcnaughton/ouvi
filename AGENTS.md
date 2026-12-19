@@ -27,7 +27,17 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   address keeps the original item, and each override gets its own item under
   `com.mattjmcnaughton.ouvi.api-key.<provider>:<profile>`), and the
   `transcribe`, `postprocess`, `settings`, `key`, `transcripts`, `instructions`,
-  `usage`, and `uninstall --yes` commands. Post-processing instructions compose in
+  `usage`, `update`, and `uninstall --yes` commands. `update check` and `update install`
+  (`Sources/Helper/Update.swift`) are the only update path, and only through
+  Homebrew: a copy counts as cask-installed only when `<prefix>/bin/ouvi`
+  (`/opt/homebrew` or `/usr/local`) links to this helper; any other copy
+  reports `homebrew: false` without a request. `check` reads the version from
+  the tap's `Casks/ouvi.rb` on `raw.githubusercontent.com`. `install` runs
+  `brew update` then `brew upgrade --cask --no-quit mattjmcnaughton/tap/ouvi`
+  (brew's output to `<state>/logs/update.log`), then removes
+  `com.apple.quarantine`, which Homebrew keeps on every upgrade of an ad-hoc
+  build. `--no-quit` matters: Homebrew would otherwise quit and reopen ouvi
+  itself, and that reopen stops at Gatekeeper. Post-processing instructions compose in
   `Sources/Shared/PostProcessingInstructions.swift` from the shipped
   `Resources/post-processing-instructions.md` (copied into
   `Contents/Resources` by `bundle.sh`) and the user's file of the same name
@@ -91,6 +101,12 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   it; the record shortcut keeps the panel unless `indicator_for_record` is
   on. The indicator uses no Accessibility: review and issues always open
   the panel.
+  `Updater.swift` drives those helper commands: once a day while the
+  `check_for_updates` setting is on (off by default) and from the status
+  item's right-click **Check for Updates…**. A newer version dots the menu bar
+  ring and adds **Install…** to the ready page; Install confirms, waits for
+  the helper, then the shell starts a `/bin/sh` waiter that opens the app
+  again once this process has quit.
   `--synthetic-demo` enables synthetic demo controls; normal launch never falls
   back to fake results. `Setup.swift` and `SetupView.swift` are the first-run
   pages in the popover (provider and key, microphone prompt and a live meter
@@ -209,9 +225,10 @@ cancellation and late-result races (through controlled `DictationRequest` and
 encoding and format selection, presentation state, first-run setup,
 preferences against a scripted helper, every Settings tab fitting the popover, logs, usage records, rotation and cost math, the post-processing stage (cancellation,
 denial, and its log events), the transcript store (what Copy saves, private
-modes, deleting only its own files, and editing in place), and the recording
+modes, deleting only its own files, and editing in place), the recording
 indicator (what it says per stage, where it is placed, and which shortcut uses
-it). They need Xcode, not only the
+it), and the updater (version comparison, and what each `update check` and
+`update install` outcome offers). They need Xcode, not only the
 Command Line Tools, and touch no Keychain, microphone or network.
 
 `Tests/smoke.py` requires an unlocked macOS Keychain; in headless or CI runs,
