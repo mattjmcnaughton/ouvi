@@ -98,6 +98,15 @@ Both start **off**. You can use either without the other.
 - **Instructions** in the same tab say what the model is told. **Default** uses ouvi's built-in guidance ([`post-processing-instructions.md`](Resources/post-processing-instructions.md)): Markdown lists when you dictate a list, punctuation, digits, filler removal, and never answering or carrying out what you dictate. **Amend** adds your own file after it, and yours wins where they conflict. **Replace** sends only your file, which **Edit file…** starts as a copy of the default. Your file is `~/.config/ouvi/post-processing-instructions.md` (or under `$XDG_CONFIG_HOME`), at most 16 KB, and must be writable only by you. If Replace finds it missing or blank, or it is too large, ouvi shows the original transcript and sends nothing. Its text goes to the post-processing provider with each transcript.
 - In **Settings › General**, enable **Save transcripts to disk**. Each successful Copy or Cut in review saves exactly what you copied, including edits or just the selection. Dismissing without copying saves nothing. **Browse transcripts…** works even with saving off. Read, copy, reveal in Finder or delete individual files, or confirm **Delete all** for the listed files. Copying the same text twice in a row, or copying from history, doesn't create another file. To fix a transcript in your editor, run `ouvi transcripts edit` (see [Command line](#command-line)); the Transcripts page shows the new text the next time you open it.
 
+### Optional usage log and cost estimates
+
+Both start **off**, separately, in **Settings › General**.
+
+- **Keep a usage log** records one line per provider request, for Speech and post-processing: when, which provider and model, seconds of audio, bytes sent and received, the tokens the provider reported, and the cost OpenRouter reports. Never audio, transcripts, vocabulary, keys or addresses. Only requests the provider answered are recorded, so a cancelled streaming session may cost a little more than the log shows.
+- **Show estimated costs** adds what that usage cost. **View usage…** shows the last 7 days, 30 days or all time, by model. OpenRouter's reported cost is used when it sends one. Otherwise ouvi uses prices built into the app from [OpenAI's pricing page](https://developers.openai.com/api/docs/pricing) and [OpenRouter's models API](https://openrouter.ai/api/v1/models) on the date it shows. ouvi never fetches prices.
+- When ouvi has no price for a model, such as anything on a Custom endpoint, **Set price** next to it takes your own price per minute of audio or per million tokens. Your prices also replace built-in ones you disagree with. They live in `~/.config/ouvi/prices.json`.
+- **Clear…** deletes the log. Turning the log off keeps what it has recorded.
+
 ## Privacy
 
 - Audio goes only to Speech. Post-processing sends the finished transcript text and its instructions, including your own file in Amend or Replace, never audio, to its configured provider. Two services may see the content under separate retention policies. Cancel stops delivery to review but can't recall data already sent. Connections use HTTPS (plain HTTP only on loopback). There is no telemetry, automatic retry, redirect or fallback to another provider.
@@ -108,6 +117,7 @@ Both start **off**. You can use either without the other.
 - A short-lived helper inside the app (`Contents/Helpers/ouvi`) does all networking and Keychain access, so the menu bar app itself never talks to the network.
 - Vocabulary hints are sent only to Speech if you turn on **Send vocabulary to provider** in Settings › Writing.
 - Settings live in `~/.config/ouvi/config.json` and logs in `~/.local/state/ouvi/logs/`. Logs record fixed event names, durations, and sizes, never audio, transcripts, file names, or endpoint addresses.
+- The opt-in usage log is `~/.local/state/ouvi/usage/usage.jsonl` (`0600` in a `0700` folder), one JSON line per request with the metadata above. It shows when you dictated and for how long, so treat it like the logs. It moves aside to `usage.jsonl.1` past 4 MB, so at most two files are kept.
 
 For the full picture, including how to check these claims yourself, see the [security and privacy audit](docs/SECURITY-PRIVACY-AUDIT.md).
 
@@ -128,6 +138,9 @@ ouvi instructions show             # print exactly what post-processing sends
 ouvi transcripts list              # saved transcripts, newest first, numbered
 ouvi transcripts edit 2            # open number 2 in $VISUAL, $EDITOR or vi
 ouvi transcripts show 2            # print number 2
+ouvi usage --days 30               # requests, audio, bytes and tokens by model, and costs if shown
+ouvi usage price custom my-model --per-minute 0.006  # or --per-million IN OUT, or --remove
+ouvi usage clear --yes             # delete the usage log
 ouvi uninstall --yes              # delete settings, logs, default history and keys
 ```
 

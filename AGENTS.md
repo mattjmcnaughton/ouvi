@@ -27,7 +27,7 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   address keeps the original item, and each override gets its own item under
   `com.mattjmcnaughton.ouvi.api-key.<provider>:<profile>`), and the
   `transcribe`, `postprocess`, `settings`, `key`, `transcripts`, `instructions`,
-  and `uninstall --yes` commands. Post-processing instructions compose in
+  `usage`, and `uninstall --yes` commands. Post-processing instructions compose in
   `Sources/Shared/PostProcessingInstructions.swift` from the shipped
   `Resources/post-processing-instructions.md` (copied into
   `Contents/Resources` by `bundle.sh`) and the user's file of the same name
@@ -49,6 +49,23 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   store (`ouvi transcripts`); it never creates or deletes them. Editing hands
   `$VISUAL`/`$EDITOR` a private copy and writes the result back into the
   original file, which keeps its name, inode, mode and creation date.
+  With `track_usage` on (off by default), the helper appends one metadata
+  record per provider request it got a 200 for (`recordUsage` in
+  `Sources/Helper/UsageCommand.swift`, called from `Upload.swift` and
+  `Streaming.swift`) to `UsageLog` (`Sources/Shared/UsageLog.swift`):
+  `$XDG_STATE_HOME/ouvi/usage/usage.jsonl`, `0600` in `0700`, rotating past
+  4 MiB to `usage.jsonl.1`. Records hold time, stage, mode, provider, model,
+  audio seconds, bytes each way, reported tokens and cost, and duration;
+  never audio, text, vocabulary, keys or addresses. It is separate from
+  transcript history on purpose. `UsageView` (from Settings › General) and
+  `ouvi usage` summarize it; with `show_costs` on they add costs: the
+  provider's reported cost, else the user's `prices.json` beside
+  `config.json` (`CustomPrices`), else `Prices.builtIn` from the generated
+  `Sources/Shared/PriceTable.swift`. Refresh that file only with
+  `just prices` (`scripts/update-prices.py`, stdlib Python, which reads
+  OpenAI's pricing Markdown and OpenRouter's models API and llms.txt), then
+  review and commit it; nothing fetches prices at run time or in
+  `bundle.sh`.
   `AutoPaste.swift` owns opt-in into-app delivery (constitution §3): the
   `paste_shortcut` setting (absent or null means off) registers a third
   global shortcut, which records the focused text field through Accessibility
@@ -88,7 +105,8 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   then, before the helper admits the request.
 - `Sources/Shared/` compiles into both binaries (`Contract.swift`,
   `BatchAudio.swift`, `Preferences.swift`, `MicrophoneCapture.swift`,
-  `Shortcut.swift`, `AppLog.swift`, `TranscriptStore.swift`).
+  `Shortcut.swift`, `AppLog.swift`, `TranscriptStore.swift`, `UsageLog.swift`,
+  `PriceTable.swift`).
   `BatchAudio.swift` encodes canonical 16 kHz mono Float32 PCM purely in memory
   via `AudioToolbox`: 32 kbps AAC-LC M4A for `openai` and `openrouter` batch
   uploads (including endpoint overrides) and 16-bit WAV for `custom`.
@@ -140,6 +158,9 @@ build/test tool. Agreed starting set:
 - Build: `bash`, `xcrun swiftc`, `strip`, `plutil`, and `codesign`.
 - Local install: `just` runs the `justfile` recipes. It wraps `bundle.sh`
   and is never required to build; CI and releases call `bundle.sh` directly.
+- Prices: `just prices` runs `python3 scripts/update-prices.py` (stdlib only)
+  to rewrite `Sources/Shared/PriceTable.swift` from the providers' own
+  pricing data. Run it by hand, then review and commit the result.
 - Icon: `just icon` renders `Resources/AppIcon.icns` from
   `Resources/AppIcon.svg` with the system `sips` and `iconutil`. Run it only
   after editing the SVG, then inspect and commit the result; `bundle.sh` copies
@@ -186,7 +207,7 @@ directly. They cover the review editor, shortcut parsing, dictation
 cancellation and late-result races (through controlled `DictationRequest` and
 `NativeCapture` substitutes), capture conversion, in-memory WAV/M4A batch
 encoding and format selection, presentation state, first-run setup,
-preferences against a scripted helper, logs, the post-processing stage (cancellation,
+preferences against a scripted helper, logs, usage records, rotation and cost math, the post-processing stage (cancellation,
 denial, and its log events), the transcript store (what Copy saves, private
 modes, deleting only its own files, and editing in place), and the recording
 indicator (what it says per stage, where it is placed, and which shortcut uses
@@ -202,7 +223,9 @@ save/read/remove and base-URL binding, loopback HTTP upload
 Custom and M4A for OpenAI/OpenRouter), loopback WebSocket
 streaming, cancellation and mid-recording settings-change guards, error codes
 without leaking provider bodies, endpoint overrides with a key per address,
-`postprocess` against the fake provider's chat route, `transcripts list`,
+`postprocess` against the fake provider's chat route, opt-in usage records
+for upload, streaming and post-processing with `ouvi usage`, `price` and
+`clear`, `transcripts list`,
 `show` and `edit` with a rename-saving `$VISUAL`, and `uninstall --yes`
 (which removes the default transcripts folder and every saved key but leaves a
 folder the user chose), then re-verifies the seal.
