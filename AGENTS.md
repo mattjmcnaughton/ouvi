@@ -20,7 +20,11 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   OpenAI-compatible URL over HTTPS or loopback HTTP; optional streaming
   WebSockets; an optional endpoint override for the OpenAI and OpenRouter
   presets; opt-in transcript post-processing (internally "cleanup") through `chat/completions`, with its own
-  provider, endpoint, and model), config validation
+  provider, endpoint, and model; streaming and post-processing exclude each
+  other (`StoredSettings.exclusive`): `settings set` refuses both with
+  `config_invalid: streaming with post-processing`, `Settings.load` reads an
+  older file that has both as streaming on and post-processing off, and
+  `SettingsView.Draft` turns one off when the other turns on), config validation
   (`~/.config/ouvi/config.json`, `0600` in a `0700` directory, honoring
   `XDG_CONFIG_HOME`), Keychain access (`com.mattjmcnaughton.ouvi.api-key`,
   scoped per config directory and bound to its address: a preset's default
@@ -255,7 +259,7 @@ directly. They cover the review editor, shortcut parsing, dictation
 cancellation and late-result races (through controlled `DictationRequest` and
 `NativeCapture` substitutes), capture conversion, in-memory WAV/M4A batch
 encoding and format selection, presentation state, first-run setup,
-preferences against a scripted helper, every Settings tab fitting the popover, logs, usage records, rotation and cost math, the post-processing stage (cancellation,
+preferences against a scripted helper, Stream audio and post-processing turning each other off, every Settings tab fitting the popover, logs, usage records, rotation and cost math, the post-processing stage (cancellation,
 denial, and its log events), modes (IDs, the list, the user's file winning over
 the shipped one without ever falling back to it, a file mode sending the same
 text whatever Instructions is set to, per-app rules, and a
@@ -273,7 +277,8 @@ the bundle signature and system-only linkage (`otool -L`), compiles
 save/read/remove and base-URL binding, loopback HTTP upload
 (`Tests/fake_provider.py` and `Tests/fixtures/speech.wav`, checking WAV for
 Custom and M4A for OpenAI/OpenRouter), loopback WebSocket
-streaming, cancellation and mid-recording settings-change guards, error codes
+streaming, streaming and post-processing excluding each other (new settings
+refused, an older file read as streaming only), cancellation and mid-recording settings-change guards, error codes
 without leaking provider bodies, endpoint overrides with a key per address,
 `postprocess` against the fake provider's chat route, `modes` (what each mode
 sends, Amend and Replace changing only Default, editing a copy with a `$VISUAL`, the selected mode and per-app rules,

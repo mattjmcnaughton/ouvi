@@ -42,7 +42,7 @@ Only the helper makes provider requests, using the destinations you configure.
 | You speak, with **Stream audio** on | The same audio in small pieces as you talk, then a final "done" message | The provider's live-transcription address |
 | **Send vocabulary to provider** is on | Your vocabulary list, as a hint next to the audio | Same request |
 | You click **Check streaming with OpenRouter**, or stream with an OpenRouter model ouvi doesn't list | Your OpenRouter key, to ask which models can stream | Speech's realtime address plus `/models` |
-| Post-processing is on and a nonempty transcript returns after Stop, or you invoke `ouvi postprocess` | Finished text, the instructions (ouvi's default, the default plus your instructions file in Amend, or only your file in Replace; in another mode, that mode's file instead), model ID and configured key. Never the app you dictated in. The Verbatim mode sends nothing. No audio, live preview or separate vocabulary list. | Post-processing's base URL plus `/chat/completions` |
+| Post-processing is on (which **Stream audio** being on rules out) and a nonempty transcript returns after Stop, or you invoke `ouvi postprocess` | Finished text, the instructions (ouvi's default, the default plus your instructions file in Amend, or only your file in Replace; in another mode, that mode's file instead), model ID and configured key. Never the app you dictated in. The Verbatim mode sends nothing. No audio, live preview or separate vocabulary list. | Post-processing's base URL plus `/chat/completions` |
 
 Speech and Post-processing choose independently. The default addresses are:
 
