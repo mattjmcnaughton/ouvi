@@ -219,11 +219,30 @@ def smoke(root, server):
         save(provider="openai", use_streaming=True, base_url=url)
         run(helper, "key", "set", "openai", data=b"live-only")
         assert run(probe, helper, "stream") == b"Corrected.\n"
+        # Streaming and post-processing exclude each other. New settings with both are refused.
+        # A file from before the rule that has both keeps streaming and reads post-processing
+        # as off, so the stream still runs and no transcript goes to a second provider.
+        before = config.read_bytes()
+        save(b"config_invalid: streaming with post-processing", provider="openai", use_streaming=True,
+             base_url=url, postprocess=True)
+        assert config.read_bytes() == before
+        config.write_text(json.dumps({**json.loads(before), "postprocess": True, "mode": "message"}))
+        shown = json.loads(run(helper, "settings", "show"))["settings"]
+        assert (shown["use_streaming"], shown["postprocess"], shown["mode"]) == (True, False, "message"), shown
+        assert run(probe, helper, "stream") == b"Corrected.\n"
+        requests = len(server.requests)
+        run(helper, "postprocess", data=b"um two", error=b"configuration")
+        assert len(server.requests) == requests
+        # Any later save writes the file with one of them on.
+        run(helper, "modes", "use", "email")
+        saved = json.loads(config.read_text())
+        assert (saved["use_streaming"], saved["postprocess"], saved["mode"]) == (True, False, "email"), saved
+        config.write_bytes(before)
         live.shutdown()
         commit = {"type": "input_audio_buffer.commit"}
         assert live.results == [({"model": "fixture"}, commit), ({"model": "fixture"}, None),
                                 ({"model": "fixture", "prompt": "Vocabulary: Ouvi, Test."}, commit),
-                                ({"model": "fixture"}, commit)]
+                                ({"model": "fixture"}, commit), ({"model": "fixture"}, commit)]
     save(send_vocabulary=True)
     try:
         run(helper, "key", "set", "custom", data=b"fixture-only-token\n")

@@ -63,12 +63,14 @@ struct SettingsView: View {
         var baseURL: String
         var externalModel: String
         var sendVocabulary: Bool
-        var useStreaming = false
+        /// Streaming and post-processing exclude each other
+        /// (`StoredSettings.exclusive`): turning one on turns the other off.
+        var useStreaming = false { didSet { if useStreaming { postprocess = false } } }
         var saveTranscripts: Bool
         var transcriptsDir: String
         var trackUsage = false
         var showCosts = false
-        var postprocess: Bool
+        var postprocess: Bool { didSet { if postprocess { useStreaming = false } } }
         var cleanupProvider: String
         var cleanupURL: String
         var cleanupModel: String
@@ -360,6 +362,18 @@ struct SettingsView: View {
         .onChange(of: preferences.settingsRevision) { draft = Draft(preferences.settings) }
         .onChange(of: section) { enteringKey = false; newKey = "" }
         .onChange(of: [draft.baseURL, draft.cleanupURL, draft.cleanupProvider]) { enteringKey = false; newKey = "" }
+        // Here, not on the switch: Stream audio in Speech turns post-processing off too.
+        .onChange(of: draft.postprocess) {
+            enteringKey = false
+            newKey = ""
+            // A partial Custom draft must never prevent turning post-processing off.
+            if !draft.postprocess {
+                let saved = Draft(preferences.settings)
+                draft.cleanupProvider = saved.cleanupProvider
+                draft.cleanupURL = saved.cleanupURL
+                draft.cleanupModel = saved.cleanupModel
+            }
+        }
     }
 
     /// What a shortcut dictation shows while it works. The sample is the real
@@ -575,20 +589,19 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private var cleanupSettings: some View {
+        // A model that only streams leaves no way to turn this on; turning it off always works.
+        let streamOnly = draft.stored.streamOnly
         Toggle(isOn: $draft.postprocess) { HStack { Text("Transcript post-processing"); Spacer() } }.toggleStyle(.switch)
-            .onChange(of: draft.postprocess) {
-                enteringKey = false
-                newKey = ""
-                // A partial Custom draft must never prevent turning post-processing off.
-                if !draft.postprocess {
-                    let saved = Draft(preferences.settings)
-                    draft.cleanupProvider = saved.cleanupProvider
-                    draft.cleanupURL = saved.cleanupURL
-                    draft.cleanupModel = saved.cleanupModel
-                }
-            }
+            .disabled(streamOnly && !draft.postprocess)
         Text("Off by default. A language model removes filler words, fixes punctuation and writes numbers as digits.")
             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        if streamOnly {
+            Text("Your Speech model only streams, and ouvi doesn’t post-process streamed audio. Choose another model in Speech to use this.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        } else if draft.useStreaming {
+            Text("Stream audio is on in Speech, so post-processing and modes are off. Turning this on turns streaming off: ouvi uses one or the other.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
         Divider()
         Group {
             HStack {
@@ -750,7 +763,8 @@ struct SettingsView: View {
             Toggle(isOn: $draft.useStreaming) { HStack { Text("Stream audio"); Spacer() } }.toggleStyle(.switch).font(.body)
                 .disabled(!available && !draft.useStreaming)
             if draft.useStreaming {
-                Text("Cancel can’t take back audio already sent.").foregroundStyle(.secondary)
+                Text("Cancel can’t take back audio already sent. Post-processing and modes are off while this is on.")
+                    .foregroundStyle(.secondary)
                 if settings.provider == "openrouter" { Text("Scribe streams without vocabulary hints.") }
             } else if settings.streamOnly {
                 Text("Streaming required. Turn it on or choose another model before saving.")
@@ -761,6 +775,9 @@ struct SettingsView: View {
             }
             if settings.provider == "openai" && settings.model == "gpt-transcribe" {
                 Text("Text arrives after Stop. Choose GPT Live Transcribe for a live preview.").foregroundStyle(.secondary)
+            }
+            if draft.postprocess && !draft.useStreaming && (available || settings.streamOnly) {
+                Text("Turning this on turns post-processing off: ouvi uses one or the other.").foregroundStyle(.secondary)
             }
             if discover {
                 Button("Check streaming with OpenRouter") {

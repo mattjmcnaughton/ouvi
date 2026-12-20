@@ -41,6 +41,18 @@ extension StoredSettings {
         Self.presets[provider]?.models.first { $0.id == model }?.streaming
     }
 
+    /// Streaming and post-processing exclude each other: a transcript ouvi
+    /// showed or typed live is delivered as transcribed, so it runs one or the
+    /// other. A settings file from before that rule may have both on. Streaming
+    /// then stays on and post-processing reads as off: that is valid for every
+    /// model, including the ones that only stream, and it sends the transcript
+    /// to no second provider. Nothing else about post-processing changes.
+    var exclusive: StoredSettings {
+        var settings = self
+        if useStreaming { settings.postprocess = false }
+        return settings
+    }
+
     func fingerprint() throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys

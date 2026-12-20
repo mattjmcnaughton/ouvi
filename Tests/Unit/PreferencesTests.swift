@@ -212,6 +212,37 @@ final class PreferencesTests: XCTestCase {
         XCTAssertEqual(sent["send_vocabulary"] as? Bool, true)
     }
 
+    func testStreamingAndPostProcessingTurnEachOtherOff() {
+        var draft = SettingsView.Draft(StoredSettings(modelId: nil, transcriptionMode: "external"))
+        draft.mode = "message"
+        draft.postprocess = true
+        draft.useStreaming = true
+        XCTAssertEqual([draft.stored.useStreaming, draft.stored.postprocess], [true, false])
+        XCTAssertFalse(draft.stored.usesModes, "modes need post-processing, so streaming leaves them unused")
+        XCTAssertEqual(draft.stored.mode, "message", "the selection is kept for when post-processing is back")
+        draft.postprocess = true
+        XCTAssertEqual([draft.stored.useStreaming, draft.stored.postprocess], [false, true])
+        XCTAssertTrue(draft.stored.usesModes)
+        // Turning either off leaves the other as it was.
+        draft.useStreaming = false
+        XCTAssertTrue(draft.postprocess)
+        draft.postprocess = false
+        XCTAssertFalse(draft.useStreaming)
+
+        // A file from before the rule has both on: streaming stays, and only the switch changes.
+        var both = StoredSettings(modelId: nil, transcriptionMode: "external")
+        both.useStreaming = true
+        both.postprocess = true
+        both.mode = "message"
+        both.cleanupModel = "fixture/model"
+        var expected = both
+        expected.postprocess = false
+        XCTAssertEqual(both.exclusive, expected)
+        var batch = both
+        batch.useStreaming = false
+        XCTAssertEqual(batch.exclusive, batch, "post-processing without streaming is untouched")
+    }
+
     func testModelMenuKeepsATypedModelAndSavesTheDefaultAsNoModel() {
         let preset = ProviderPreset(baseUrl: "https://openrouter.ai/api/v1", model: "openai/whisper-large-v3-turbo",
                                     models: [PresetModel(id: "openai/whisper-large-v3-turbo", name: "Whisper large-v3 turbo",

@@ -39,12 +39,17 @@ struct Settings {
         var info = stat()
         guard fstat(fd, &info) == 0, info.st_uid == getuid(), info.st_mode == S_IFREG | 0o600,
               let data = try handle.read(upToCount: 1_048_577) else { throw Failure("config_unloadable") }
-        return try decode(data)
+        // A file from before streaming and post-processing excluded each other may have both on.
+        return try decode(data).exclusive
     }
 
     func save(_ data: Data, replace: Bool) throws {
         if exists && !replace && (try? load()) == nil { throw Failure("config_unloadable") }
         let value = try decode(data)
+        // New settings choose one: a file is never written with both on.
+        guard !(value.useStreaming && value.postprocess) else {
+            throw Failure("config_invalid: streaming with post-processing")
+        }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
         try checkDirectory()
