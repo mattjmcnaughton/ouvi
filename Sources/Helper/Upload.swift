@@ -11,7 +11,7 @@ struct Failure: Error {
 func readAudio(_ path: String) throws -> Data {
     let file = try AVAudioFile(forReading: URL(fileURLWithPath: path))
     let format = file.processingFormat
-    guard file.length > 0, Double(file.length) <= format.sampleRate * 300,
+    guard file.length > 0, Double(file.length) <= format.sampleRate * Double(maxSeconds),
           [16000, 44100, 48000].contains(format.sampleRate), format.channelCount <= 2,
           let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8192) else {
         throw Failure("invalid_audio")
@@ -63,7 +63,9 @@ func transcribe(_ pcm: Data, settings: StoredSettings, endpoint: URL, key: Strin
     add("\r\n--\(boundary)--")
 
     let started = Date()
-    let reply = try await post(body, to: endpoint, type: "multipart/form-data; boundary=\(boundary)", key: key)
+    // Up to 700 s for a 20-minute recording: a slow uplink plus the provider's processing time.
+    let reply = try await post(body, to: endpoint, type: "multipart/form-data; boundary=\(boundary)", key: key,
+                               timeout: 100 + Double(pcm.count / 4) / 16_000 / 2)
     recordUsage(settings, stage: .transcription, mode: "batch", audioBytes: pcm.count,
                 sent: body.count, received: reply.count, reply: reply, started: started)
     struct Transcript: Decodable { let text: String }
@@ -77,7 +79,9 @@ func postprocess(_ text: String, instructions prompt: String, settings: StoredSe
     ]])
     let endpoint = try settings.cleanup.url().appendingPathComponent("chat/completions")
     let started = Date()
-    let reply = try await post(body, to: endpoint, type: "application/json", key: key)
+    // A 20-minute transcript (about 20,000 characters) gets 300 s to come back edited.
+    let reply = try await post(body, to: endpoint, type: "application/json", key: key,
+                               timeout: 100 + Double(text.utf8.count) / 100)
     recordUsage(settings, stage: .postProcessing, mode: "batch", sent: body.count, received: reply.count,
                 reply: reply, started: started)
     struct Completion: Decodable {
@@ -96,13 +100,15 @@ func postprocess(_ text: String, instructions prompt: String, settings: StoredSe
     return try checkedTranscript(first.message.content, terms: [])
 }
 
-private func post(_ body: Data, to endpoint: URL, type: String, key: String?) async throws -> Data {
+private func post(_ body: Data, to endpoint: URL, type: String, key: String?, timeout: TimeInterval) async throws -> Data {
     let config = URLSessionConfiguration.ephemeral
     config.urlCache = nil
     config.httpCookieStorage = nil
     config.urlCredentialStorage = nil
     config.connectionProxyDictionary = [:]
-    config.timeoutIntervalForResource = 100
+    config.timeoutIntervalForResource = timeout
+    // The reply sends nothing until the provider finishes, which can take longer than the 60 s default.
+    config.timeoutIntervalForRequest = timeout
     let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
     defer { session.invalidateAndCancel() }
     var request = URLRequest(url: endpoint)

@@ -129,16 +129,16 @@ final class CaptureTests: XCTestCase {
         input.floatChannelData![0].initialize(repeating: 0, count: 16_000)
         let streamed = Streamed()
         let recording = try PCMRecording(format: format, sink: streamed.append)
-        for _ in 0..<284 { try recording.append(input) }
+        for _ in 0..<(maxSeconds - warningSeconds - 1) { try recording.append(input) }
         XCTAssertFalse(recording.nearLimit)
         try recording.append(input)
         XCTAssertTrue(recording.nearLimit)
         XCTAssertFalse(recording.atLimit)
-        for _ in 285..<300 { try recording.append(input) }
+        for _ in (maxSeconds - warningSeconds)..<maxSeconds { try recording.append(input) }
         XCTAssertTrue(recording.atLimit)
         try recording.append(input) // Already capped input cannot grow the upload.
-        XCTAssertEqual(streamed.bytes.count, 19_200_000)
-        XCTAssertEqual(recording.finish(), 19_200_000)
+        XCTAssertEqual(streamed.bytes.count, 76_800_000)
+        XCTAssertEqual(recording.finish(), 76_800_000)
 
         let stoppedStream = Streamed()
         let stopped = try PCMRecording(format: format, sink: stoppedStream.append)

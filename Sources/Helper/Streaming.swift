@@ -129,7 +129,7 @@ func stream(_ settings: StoredSettings, key: String?) async throws -> String {
     guard let url = parts.url else { throw Failure("configuration") }
     var request = URLRequest(url: url)
     if let key { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
-    let client = session(timeout: 345)
+    let client = session(timeout: Double(maxSeconds) + 45)
     let socket = client.webSocketTask(with: request)
     socket.maximumMessageSize = 1 << 20
     defer { socket.cancel(with: .goingAway, reason: nil); client.invalidateAndCancel() }

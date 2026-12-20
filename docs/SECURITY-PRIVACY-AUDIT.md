@@ -155,7 +155,7 @@ so they don't appear in process lists.
 ## What macOS permissions it asks for
 
 - **Microphone.** ouvi asks for this the first time you record. It records only after you press Record or the record shortcut,
-  fills in its menu bar icon while recording, and stops after five
+  fills in its menu bar icon while recording, and stops after 20
   minutes.
 - **No Input Monitoring or Screen Recording.** The global shortcuts use a
   macOS hotkey API that needs neither.

@@ -74,4 +74,10 @@ struct Destination: Equatable {
     }
 }
 
-let maxPCM = 300 * 16_000 * MemoryLayout<Float>.size
+/// The longest dictation, in seconds. It stays under OpenAI's 1,500-second
+/// limit per transcription request, and its 32 kbps M4A (about 4.8 MB) under
+/// the 25 MB file limit. Custom's 16-bit WAV reaches 38.4 MB.
+let maxSeconds = 1_200
+/// Recording warns this many seconds before `maxSeconds`.
+let warningSeconds = 60
+let maxPCM = maxSeconds * 16_000 * MemoryLayout<Float>.size

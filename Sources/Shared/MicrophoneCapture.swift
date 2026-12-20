@@ -27,7 +27,7 @@ final class PCMRecording {
     private var loudness: Float = 0
     private var failed = false
     private var closed = false
-    private static let maximumBytes = 19_200_000
+    private static let maximumBytes = maxPCM
 
     init(format: AVAudioFormat, sink: @escaping (Data) -> Void) throws {
         guard format.sampleRate.isFinite, format.sampleRate > 0, format.channelCount > 0,
@@ -43,7 +43,7 @@ final class PCMRecording {
 
     var nearLimit: Bool {
         lock.lock(); defer { lock.unlock() }
-        return sent >= 285 * 16_000 * 4
+        return sent >= (maxSeconds - warningSeconds) * 16_000 * 4
     }
 
     var atLimit: Bool {
@@ -181,8 +181,8 @@ final class MicrophoneCapture {
                 // The engine can stop before its configuration-change notification arrives.
                 if !self.engine.isRunning { self.restart(reason: "engine_stopped") }
                 let elapsed = started.duration(to: .now)
-                if elapsed >= .seconds(285) { self.event(.warning) }
-                if elapsed >= .seconds(300) { self.event(.limit) }
+                if elapsed >= .seconds(maxSeconds - warningSeconds) { self.event(.warning) }
+                if elapsed >= .seconds(maxSeconds) { self.event(.limit) }
             }
         }
         self.timer = timer

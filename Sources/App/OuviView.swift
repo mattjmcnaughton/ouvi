@@ -275,7 +275,7 @@ public struct OuviView: View {
             }
             Spacer()
             if listening {
-                if presentation.nearLimit { Text("Stops at 5:00").font(.callout).foregroundStyle(.secondary) }
+                if presentation.nearLimit { Text("Stops at \(maxSeconds / 60):00").font(.callout).foregroundStyle(.secondary) }
                 ElapsedTime(started: presentation.recordingStarted, clock: clock)
                     .font(.system(size: 21, weight: .medium, design: .rounded).monospacedDigit())
             }
