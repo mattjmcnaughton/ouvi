@@ -155,10 +155,10 @@ For the full picture, including how to check these claims yourself, see the [sec
 The cask also links the helper as `ouvi`:
 
 ```sh
-ouvi transcribe meeting.wav       # speech only, no post-processing or history
+ouvi transcribe meeting.wav       # speech only, no post-processing or history; 16, 44.1 or 48 kHz, up to 20 minutes
 ouvi postprocess < draft.txt      # send text only, requires post-processing on; --mode ID picks a mode
 ouvi settings show                # print settings as JSON
-ouvi key set openai < key.txt     # store a key from stdin
+ouvi key set openai               # asks for the key without showing it; or pipe it in: < key.txt
 ouvi key set openrouter --post-processing < key.txt  # the saved Post-processing address
 ouvi key none custom              # the saved Custom address takes no key
 ouvi instructions mode amend       # default, amend or replace
@@ -179,7 +179,10 @@ ouvi usage price custom my-model --per-minute 0.006  # or --per-million IN OUT, 
 ouvi usage clear --yes             # delete the usage log
 ouvi update check                  # installed and latest version, as JSON
 ouvi uninstall --yes              # delete settings, logs, default history and keys
+ouvi --version                    # the installed version; ouvi help lists every command
 ```
+
+In a terminal, a failure prints a sentence saying what went wrong and what to do, followed by its code, such as `(configuration)`. Piped, it prints only the code, which is what scripts and the app read. Arguments a command can't use print its usage and exit 2.
 
 ## Uninstall
 

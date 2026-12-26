@@ -8,13 +8,11 @@ extension Helper {
 
     /// Reads and edits the saved transcripts in the folder the app uses.
     static func transcripts(_ args: [String], _ settings: Settings) throws {
-        if [["-h"], ["--help"], ["help"]].contains(args) { return print(transcriptsUsage) }
         let command = args.first ?? ""
         let number = args.count == 2 ? Int(args[1]) : args.count == 1 ? 1 : nil
         guard ["list", "show", "edit"].contains(command), let number, number >= 1,
               command != "list" || args.count == 1 else {
-            FileHandle.standardError.write(Data((transcriptsUsage + "\n").utf8))
-            exit(2)
+            usageError(transcriptsUsage)
         }
         let store = TranscriptStore(settings.exists ? try settings.load().transcriptsDir : "")
         guard let entries = try? store.list() else { throw Failure("transcripts_unavailable") }

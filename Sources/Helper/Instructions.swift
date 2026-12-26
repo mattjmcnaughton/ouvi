@@ -62,8 +62,7 @@ extension Helper {
             catch PostProcessingInstructions.Problem.tooLarge { throw Failure("instructions_too_large") }
             catch {}
         default:
-            FileHandle.standardError.write(Data((instructionsUsage + "\n").utf8))
-            exit(2)
+            usageError(instructionsUsage)
         }
     }
 }

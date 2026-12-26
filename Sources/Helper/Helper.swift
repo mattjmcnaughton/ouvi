@@ -4,10 +4,14 @@ import Foundation
 enum Helper {
     static func main() async {
         umask(0o077)
-        do { try await run(Array(CommandLine.arguments.dropFirst()), Settings(environment: ProcessInfo.processInfo.environment)) }
+        let args = Array(CommandLine.arguments.dropFirst())
+        let store = Settings(environment: ProcessInfo.processInfo.environment)
+        do { try await run(args, store) }
         catch {
             let code = (error as? Failure)?.code ?? "external_failed"
-            FileHandle.standardError.write(Data((code + "\n").utf8))
+            // A person at a terminal gets a sentence; the app, reading a pipe, gets the bare code.
+            let message = isatty(STDERR_FILENO) == 0 ? nil : explain(code, command: args.first, store)
+            FileHandle.standardError.write(Data(((message.map { "ouvi: \($0) (\(code))" } ?? code) + "\n").utf8))
             exit(code.hasPrefix("config") || code == "invalid_audio" ? 2 : 1)
         }
     }
@@ -24,7 +28,28 @@ enum Helper {
         print(String(decoding: try encoder.encode(value), as: UTF8.self))
     }
 
+    static var help: String {
+        """
+        ouvi transcribe FILE  (uploads to the saved Speech provider; WAV, M4A or other audio at 16, 44.1 or 48 kHz, up to \(maxSeconds / 60) minutes)
+        ouvi settings show | settings set [--replace]  (JSON on stdin)
+        ouvi postprocess [--mode ID]  (transcript on stdin; requires post-processing on)
+        ouvi key set|remove openai|openrouter|custom [--post-processing]  (set asks for the key, or reads it from stdin)
+        ouvi key none custom [--post-processing]  (the saved Custom address takes no key)
+        \(transcriptsUsage)
+        \(instructionsUsage)
+        \(modesUsage)
+        \(usageUsage)
+        \(updateUsage)
+        ouvi uninstall --yes  (deletes settings, logs, default transcripts and keys)
+        ouvi --help | --version
+        """
+    }
+
     static func run(_ args: [String], _ store: Settings) async throws {
+        let helpFlags: Set = ["-h", "--help", "help"]
+        let groups = ["transcripts": transcriptsUsage, "instructions": instructionsUsage, "modes": modesUsage,
+                      "usage": usageUsage, "update": updateUsage]
+        if args.count == 2, helpFlags.contains(args[1]), let text = groups[args[0]] { return print(text) }
         switch args {
         case ["streaming-models"]:
             let settings = try store.load()
@@ -37,7 +62,7 @@ enum Helper {
             let checked = options.first == "--checked"
             if checked { options = options.dropFirst() }
             let named = options.count == 2 && options.first == "--mode" ? options.last : nil
-            guard options.isEmpty || named != nil else { throw Failure("invalid_command") }
+            guard options.isEmpty || named != nil else { usageError(help) }
             guard let settings = try? store.load(), settings.postprocess else { throw Failure("configuration") }
             if checked, try FileHandle.standardInput.readData(ofLength: 32) != settings.fingerprint() {
                 throw Failure("configuration")
@@ -85,20 +110,8 @@ enum Helper {
         case _ where args.first == "modes": try modes(Array(args.dropFirst()), store)
         case _ where args.first == "usage": try usage(Array(args.dropFirst()), store)
         case _ where args.first == "update": try await update(Array(args.dropFirst()), store)
-        case ["--help"], []:
-            print("""
-            ouvi transcribe FILE.wav  (uploads to the saved Speech provider)
-            ouvi settings show | settings set [--replace]  (JSON on stdin)
-            ouvi postprocess [--mode ID]  (transcript on stdin; requires post-processing on)
-            ouvi key set|remove openai|openrouter|custom [--post-processing]  (key on stdin)
-            ouvi key none custom [--post-processing]  (the saved Custom address takes no key)
-            \(transcriptsUsage)
-            \(instructionsUsage)
-            \(modesUsage)
-            \(usageUsage)
-            \(updateUsage)
-            ouvi uninstall --yes  (deletes settings, logs, default transcripts and keys)
-            """)
+        case [], ["-h"], ["--help"], ["help"]: print(help)
+        case ["--version"], ["version"]: print(Homebrew.version(of: Homebrew.app))
         default:
             if (3...5).contains(args.count), args[0] == "key", Credential.providers.contains(args[2]) {
                 let settings = try? store.load()
@@ -113,17 +126,17 @@ enum Helper {
                     guard let settings, target == destination,
                           try FileHandle.standardInput.readData(ofLength: 32) == settings.fingerprint()
                     else { throw Failure("configuration") }
-                } else if !options.isEmpty { throw Failure("invalid_command") }
+                } else if !options.isEmpty { usageError(help) }
                 _ = try destination.url()
                 let item = store.credential(destination)
                 if args[1] == "remove" { return try item.remove() }
                 if args[1] == "none", destination.provider == "custom" { return try item.save(nil) }
-                if args[1] == "set", isatty(STDIN_FILENO) == 0 {
-                    return try item.save(input(limit: 4098))
+                if args[1] == "set" {
+                    return try item.save(isatty(STDIN_FILENO) == 0 ? input(limit: 4098) : promptKey(for: destination))
                 }
             }
             let cli = args.count == 2 && args[0] == "transcribe"
-            guard cli || args == ["check"] || args == ["upload"] else { throw Failure("invalid_command") }
+            guard cli || args == ["check"] || args == ["upload"] else { usageError(help) }
             guard let settings = try? store.load() else { throw Failure("configuration") }
             let pcm: Data
             if cli {

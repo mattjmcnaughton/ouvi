@@ -69,8 +69,7 @@ extension Helper {
                 if let id { settings.modeApps.append(ModeApp(app: args[1], mode: id)) }
             }
         default:
-            FileHandle.standardError.write(Data((modesUsage + "\n").utf8))
-            exit(2)
+            usageError(modesUsage)
         }
     }
 }

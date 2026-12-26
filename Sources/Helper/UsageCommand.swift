@@ -41,40 +41,35 @@ extension Helper {
     """
 
     static func usage(_ args: [String], _ store: Settings) throws {
-        func usageError() -> Never {
-            FileHandle.standardError.write(Data((usageUsage + "\n").utf8))
-            exit(2)
-        }
-        if [["-h"], ["--help"], ["help"]].contains(args) { return print(usageUsage) }
         let log = UsageLog()
         let prices = CustomPrices()
         switch args.first {
         case "clear":
-            guard args == ["clear", "--yes"] else { usageError() }
+            guard args == ["clear", "--yes"] else { usageError(usageUsage) }
             do { try log.clear() } catch { throw Failure("usage_unavailable") }
         case "price":
             guard args.count >= 4, Credential.providers.contains(args[1]),
                   args[2].range(of: #"\A[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}\z"#, options: .regularExpression) != nil
-            else { usageError() }
+            else { usageError(usageUsage) }
             func number(_ text: String) -> Double? { Double(text).flatMap { $0.isFinite && $0 >= 0 ? $0 : nil } }
             let options = Array(args.dropFirst(3))
             var price: ModelPrice?
             switch options.first {
             case "--remove" where options.count == 1: price = nil
             case "--per-minute" where options.count == 2:
-                guard let rate = number(options[1]) else { usageError() }
+                guard let rate = number(options[1]) else { usageError(usageUsage) }
                 price = ModelPrice(perMinute: rate)
             case "--per-million" where options.count == 3:
-                guard let input = number(options[1]), let output = number(options[2]) else { usageError() }
+                guard let input = number(options[1]), let output = number(options[2]) else { usageError(usageUsage) }
                 price = ModelPrice(inputPerMillion: input, outputPerMillion: output)
-            default: usageError()
+            default: usageError(usageUsage)
             }
-            guard price?.valid ?? true else { usageError() }
+            guard price?.valid ?? true else { usageError(usageUsage) }
             do { try prices.set(price, provider: args[1], model: args[2]) } catch { throw Failure("usage_unavailable") }
         case nil, "--days":
             var days: Int?
             if !args.isEmpty {
-                guard args.count == 2, let value = Int(args[1]), value >= 1 else { usageError() }
+                guard args.count == 2, let value = Int(args[1]), value >= 1 else { usageError(usageUsage) }
                 days = value
             }
             let settings = store.exists ? try store.load() : nil
@@ -116,7 +111,7 @@ extension Helper {
                 print("Set a price: ouvi usage price \(missing.provider) \(clean(missing.model)) \(flag)")
             }
             if !costs { print("Costs are off. Turn on Show estimated costs in Settings > General to see them.") }
-        default: usageError()
+        default: usageError(usageUsage)
         }
     }
 

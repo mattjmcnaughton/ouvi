@@ -20,8 +20,7 @@ extension Helper {
             try cask.upgrade(log: settings.state.appendingPathComponent("logs/update.log"))
             try printJSON(Homebrew.version(of: Homebrew.app))
         default:
-            FileHandle.standardError.write(Data((updateUsage + "\n").utf8))
-            exit(2)
+            usageError(updateUsage)
         }
     }
 

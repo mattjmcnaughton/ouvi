@@ -31,7 +31,14 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   address keeps the original item, and each override gets its own item under
   `com.mattjmcnaughton.ouvi.api-key.<provider>:<profile>`), and the
   `transcribe`, `postprocess`, `settings`, `key`, `transcripts`, `instructions`,
-  `modes`, `usage`, `update`, and `uninstall --yes` commands. `update check` and `update install`
+  `modes`, `usage`, `update`, and `uninstall --yes` commands, plus `--help`
+  and `--version`. A failure writes one stderr line: the bare code when stderr
+  is a pipe, which is how the app reads it, or a sentence from
+  `Helper.explain` (`Sources/Helper/Explain.swift`) ending in the code when it
+  is a terminal; keep codes stable and change only those sentences. Arguments
+  a command can't use print its usage to stderr and exit 2 (`Helper.usageError`),
+  and `key set` asks for the key with `readpassphrase` when stdin is a terminal.
+  `update check` and `update install`
   (`Sources/Helper/Update.swift`) are the only update path, and only through
   Homebrew: a copy counts as cask-installed only when `<prefix>/bin/ouvi`
   (`/opt/homebrew` or `/usr/local`) links to this helper; any other copy

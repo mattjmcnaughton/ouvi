@@ -6,6 +6,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import io
 import json
 import os
+import pty
+import select
 from pathlib import Path
 import re
 import shutil
@@ -105,11 +107,50 @@ def smoke(root, server):
     def save(error=None, **changes):
         run(helper, "settings", "set", data=json.dumps({**settings, **changes}).encode(), error=error)
 
+    def misuse(*args):
+        """Arguments a command can't use print its usage to stderr and exit 2."""
+        process = subprocess.run(args, env=env, capture_output=True, timeout=10)
+        assert process.returncode == 2 and not process.stdout and process.stderr.startswith(b"ouvi "), process
+
+    def terminal(*args, answer=None):
+        """Runs the helper on a pseudo-terminal, as a person typing it would, and returns its exit code and output."""
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.execve(str(args[0]), [str(a) for a in args], env)
+        output, deadline = b"", time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if answer and b"API key" in output:
+                os.write(fd, answer)
+                answer = None
+            if not select.select([fd], [], [], 0.1)[0]:
+                continue
+            try:
+                chunk = os.read(fd, 1024)
+            except OSError:
+                break
+            if not chunk:
+                break
+            output += chunk
+        _, status = os.waitpid(pid, 0)
+        os.close(fd)
+        return os.waitstatus_to_exitcode(status), output
+
     settings = dict(editor_mode="vim", network_isolation="required", vocabulary=["Ouvi", "Test"],
                     transcription_mode="external", provider="custom", base_url=server.base_url,
                     external_model="fixture")
     wav = HERE / "fixtures/speech.wav"
     run(helper, "transcribe", wav, error=b"configuration")
+    # At a terminal the same failure says what to do, and still names its code.
+    status, output = terminal(helper, "transcribe", wav)
+    assert status == 2 and b"Save a Speech provider" in output and b"(configuration)" in output, output
+    version = subprocess.check_output(["plutil", "-extract", "CFBundleShortVersionString", "raw", "-o", "-",
+                                       app / "Contents/Info.plist"])
+    assert run(helper, "--version") == version.strip() + b"\n"
+    for flag in ("-h", "help"):
+        assert run(helper, flag).startswith(b"ouvi transcribe FILE")
+    assert run(helper, "modes", "--help").startswith(b"ouvi modes")
+    for args in (["bogus"], ["transcribe"], ["uninstall"], ["key", "set", "nobody"], ["modes", "bogus"]):
+        misuse(helper, *args)
     for url in ("http://example.org", "http://localhost@example.org", "https://invalid/?key=bad"):
         save(b"config_invalid: provider or base URL", base_url=url)
     save(b"config_invalid: settings", transcription_mode="local")
@@ -217,7 +258,9 @@ def smoke(root, server):
         live.fail = False
         live.authorization = "Bearer live-only"
         save(provider="openai", use_streaming=True, base_url=url)
-        run(helper, "key", "set", "openai", data=b"live-only")
+        # Typed at a terminal, the key is asked for without echoing it.
+        status, output = terminal(helper, "key", "set", "openai", answer=b"live-only\n")
+        assert status == 0 and b"API key for OpenAI" in output and b"live-only" not in output, output
         assert run(probe, helper, "stream") == b"Corrected.\n"
         # Streaming and post-processing exclude each other. New settings with both are refused.
         # A file from before the rule that has both keeps streaming and reads post-processing
@@ -256,7 +299,7 @@ def smoke(root, server):
         save(base_url=other)
         run(helper, "transcribe", wav, error=b"credential_unavailable")
         # No key is chosen per Custom address; the keyed address keeps its key.
-        run(helper, "key", "none", "openai", error=b"invalid_command")
+        misuse(helper, "key", "none", "openai")
         run(helper, "key", "none", "custom")
         shown = json.loads(run(helper, "settings", "show"))
         assert shown["key_status"] == "none" and not shown["api_keys"]["custom"]
@@ -356,7 +399,7 @@ def smoke(root, server):
         assert run(helper, "postprocess", "--mode", "verbatim", data=b"um two") == b"um two\n"
         for missing in ("standup", "../message", "Message"):
             run(helper, "postprocess", "--mode", missing, data=b"um two", error=b"mode_missing")
-        run(helper, "postprocess", "--mode", data=b"um two", error=b"invalid_command")
+        misuse(helper, "postprocess", "--mode")
         run(helper, "modes", "use", "standup", error=b"mode_missing")
         assert len(server.requests) == before
         # Editing a shipped mode starts a private copy of it; a new name starts from the default.
