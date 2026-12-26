@@ -125,6 +125,12 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   `bottom_right`), or for a mascot where it was last dragged (`custom`, with
   `indicator_offset` holding fractions of the visible screen so it stays on
   any display and at any size; the pill and orb treat `custom` as `top`).
+  With `indicator_at_cursor` on (off by default), an into-app dictation
+  shows the pill, orb or mascot beside the text cursor of the field it is
+  going to instead (`StoredSettings.placesAtCursor`); the record shortcut,
+  the panel, and apps that do not say where the cursor is keep
+  `indicator_position`, and a mascot dragged from the cursor moves for that
+  dictation only.
   `ovo_size` (`small`, `medium`, `large`) scales every mascot.
   `MenuBar/IndicatorPanel.swift` is its clear window, which
   never becomes key: click-through for the pill and orb, while a press on
@@ -135,8 +141,13 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   The `indicator_style` (`pill`,
   `orb`, `ovo`, `panel`, `off`) and `indicator_for_record` settings choose
   it; the record shortcut keeps the panel unless `indicator_for_record` is
-  on. The indicator uses no Accessibility: review and issues always open
-  the panel.
+  on. Review and issues always open the panel. The indicator uses
+  Accessibility only for `indicator_at_cursor`: `AutoPaste.caretRect` asks
+  for the selection's range and for where that range, the characters beside
+  it and the field are on screen, never text, and only for an into-app
+  dictation with that setting on (constitution §3).
+  `IndicatorPlacement.caret(afterLast:)` and `caret(below:)` work out the
+  cursor at the end of the text, where apps disagree.
   `Updater.swift` drives those helper commands: once a day while the
   `check_for_updates` setting is on (off by default) and from the status
   item's right-click **Check for Updates…**. A newer version dots the menu bar

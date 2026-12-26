@@ -164,7 +164,11 @@ so they don't appear in process lists.
   default, and ouvi doesn't ask for Accessibility until you turn it on. With
   it, ouvi asks macOS which text field has focus, and whether it is a password
   field, when you press the into-app shortcut and again before it pastes or
-  types. It never reads the field's text. It presses ⌘V or types the
+  types. If you turn on showing the recording indicator at the text cursor,
+  it also asks where the cursor is on screen when you press the shortcut: the
+  selection's range, and the position and size of that range, of the
+  characters beside it and of the field. It never reads the field's
+  text. It presses ⌘V or types the
   transcript, never Return. Note that Accessibility itself is broad: macOS
   lets any app holding it read and control other apps, so turning it on
   means trusting this build of ouvi with that.

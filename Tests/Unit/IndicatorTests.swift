@@ -71,6 +71,55 @@ final class IndicatorTests: XCTestCase {
             #"{"editor_mode":"standard","network_isolation":"required","vocabulary":[],"paste_shortcut":"ctrl+option+shift+space"}"#.utf8))
         XCTAssertEqual(old.indicatorStyle, "pill")
         XCTAssertFalse(old.indicatorForRecord)
+        XCTAssertFalse(old.indicatorAtCursor)
+    }
+
+    func testOnlyAnIntoAppDictationThatChoseItGoesToTheTextCursor() {
+        var settings = StoredSettings(modelId: nil)
+        XCTAssertFalse(settings.placesAtCursor(intoApp: true), "off unless turned on")
+        settings.indicatorAtCursor = true
+        XCTAssertTrue(settings.placesAtCursor(intoApp: true))
+        // The record shortcut never asks an app where its cursor is, even with the indicator.
+        settings.indicatorForRecord = true
+        XCTAssertFalse(settings.placesAtCursor(intoApp: false))
+        // What shows follows the style: the mascot goes there, the panel and the menu bar ring have nowhere to go.
+        for (style, placed) in [(IndicatorStyle.orb, true), (.ovo, true), (.panel, false), (.off, false)] {
+            settings.indicatorStyle = style.rawValue
+            XCTAssertEqual(settings.placesAtCursor(intoApp: true), placed, "\(style)")
+        }
+    }
+
+    /// Rectangles as TextEdit and Safari report them on macOS 27, from the
+    /// top left of the screen: the cursor at the end of the text.
+    func testTheCursorAtTheEndOfTheTextIsWorkedOutFromWhatTheAppReports() {
+        func caret(_ previous: CGRect?, _ empty: CGRect?, top: CGFloat? = nil) -> CGRect? {
+            IndicatorPlacement.caret(afterLast: previous, empty: empty, fieldTop: top)
+        }
+        // TextEdit after "…thermos. ": the empty range is a line too high, the last character is right.
+        XCTAssertEqual(caret(CGRect(x: 285.75, y: 171, width: 3.25, height: 14), CGRect(x: 289, y: 157, width: 0, height: 14)),
+                       CGRect(x: 289, y: 171, width: 0, height: 14))
+        // TextEdit on an empty last line: the last character is the line break above, reaching the right margin.
+        XCTAssertEqual(caret(CGRect(x: 289, y: 171, width: 410, height: 14), CGRect(x: 123, y: 171, width: 0, height: 14)),
+                       CGRect(x: 123, y: 185, width: 0, height: 14), "at the start of the new line, not the right margin")
+        // The same after an empty line, whose line break starts at the left margin.
+        XCTAssertEqual(caret(CGRect(x: 123, y: 185, width: 576, height: 14), CGRect(x: 123, y: 185, width: 0, height: 14)),
+                       CGRect(x: 123, y: 199, width: 0, height: 14))
+        // A new TextEdit document: the empty range is above the text view.
+        XCTAssertEqual(caret(nil, CGRect(x: 123, y: 143, width: 0, height: 14), top: 157), CGRect(x: 123, y: 157, width: 0, height: 14))
+        // Safari at the end of a line: its two-point-wide empty range is right, and beside the last character.
+        XCTAssertEqual(caret(CGRect(x: 534, y: 275, width: 7, height: 26), CGRect(x: 539, y: 275, width: 2, height: 26)),
+                       CGRect(x: 541, y: 275, width: 0, height: 26))
+        // An empty Safari text area: nothing to correct.
+        XCTAssertEqual(caret(nil, CGRect(x: 305, y: 255, width: 2, height: 21), top: 240), CGRect(x: 305, y: 255, width: 0, height: 21))
+        // An app that puts the empty range on the new line itself is believed.
+        XCTAssertEqual(caret(CGRect(x: 400, y: 100, width: 0.5, height: 20), CGRect(x: 60, y: 120, width: 1, height: 20)),
+                       CGRect(x: 60, y: 120, width: 0, height: 20))
+        // Only the last character, or nothing at all.
+        XCTAssertEqual(caret(CGRect(x: 10, y: 20, width: 8, height: 16), nil), CGRect(x: 18, y: 20, width: 0, height: 16))
+        XCTAssertNil(caret(nil, nil, top: 100), "the app says nothing, so the indicator uses Position")
+        // Safari on an empty line after "First line here": only the character before the line break has a place.
+        XCTAssertEqual(IndicatorPlacement.caret(below: CGRect(x: 397, y: 255, width: 11, height: 21), breaks: 1, fieldLeft: 290),
+                       CGRect(x: 290, y: 276, width: 0, height: 21), "a line below it, at the field's left edge")
     }
 
     func testRingBarsRippleOutwardFromTheNewestLevel() {
@@ -237,6 +286,58 @@ final class IndicatorTests: XCTestCase {
                 XCTAssertTrue(visible.insetBy(dx: gap, dy: gap).contains(window), "\(position) \(style) stays on screen")
             }
         }
+    }
+
+    func testCursorPlacementNeverCoversTheCursorAndStaysOnScreen() {
+        let visible = CGRect(x: 0, y: 0, width: 1440, height: 875)
+        let margin = IndicatorPlacement.margin
+        let pill = CGSize(width: IndicatorPlacement.pillWidth, height: IndicatorPlacement.height)
+        let orb = CGSize(width: IndicatorPlacement.height, height: IndicatorPlacement.height)
+        let ovo = CGSize(width: OvoSize.large.points, height: OvoSize.large.points)
+        /// The indicator's rectangle inside its clear window.
+        func indicator(_ caret: CGRect, _ size: CGSize, _ style: IndicatorStyle = .pill) -> CGRect {
+            let placed = IndicatorPlacement.caret(caret, size: size, canvas: IndicatorPlacement.canvas(for: style, size: .large),
+                                                  visible: visible)
+            let inner = placed.frame.insetBy(dx: margin, dy: margin)
+            XCTAssertEqual(inner.height, size.height)
+            let x = placed.alignment.horizontal == .leading ? inner.minX : inner.maxX - size.width
+            return CGRect(x: x, y: inner.minY, width: size.width, height: size.height)
+        }
+
+        // Mid-screen: below and to the right of the cursor.
+        var caret = CGRect(x: 600, y: 400, width: 1, height: 18)
+        var rect = indicator(caret, pill)
+        XCTAssertEqual(rect.minX, 609)
+        XCTAssertEqual(rect.maxY, 392)
+        XCTAssertFalse(rect.intersects(caret.insetBy(dx: -4, dy: 0)))
+        // Ovo's window is only its square, wherever it is pinned.
+        rect = indicator(caret, ovo, .ovo)
+        XCTAssertEqual(rect.minX, 609)
+        XCTAssertEqual(rect.maxY, 392)
+
+        // At the right edge the pill does not fit to the right, so it sits to the left; the orb still fits.
+        caret = CGRect(x: 1300, y: 400, width: 1, height: 18)
+        XCTAssertEqual(indicator(caret, pill).maxX, 1292)
+        XCTAssertEqual(indicator(caret, orb).minX, 1309)
+
+        // On the last line above the Dock there is no room below: go above the line.
+        caret = CGRect(x: 600, y: 10, width: 1, height: 18)
+        rect = indicator(caret, orb)
+        XCTAssertEqual(rect.minY, 36)
+        XCTAssertTrue(visible.contains(rect))
+
+        // A cursor reported off screen still leaves the whole indicator visible.
+        caret = CGRect(x: -500, y: -200, width: 1, height: 18)
+        XCTAssertTrue(visible.contains(indicator(caret, pill)))
+        XCTAssertTrue(visible.contains(indicator(caret, ovo, .ovo)))
+    }
+
+    func testAccessibilityRectanglesFlipIntoAppKitCoordinates() {
+        // 100 points below the top of a 900-point primary display, 18 tall.
+        let flipped = IndicatorPlacement.flipped(CGRect(x: 40, y: 100, width: 2, height: 18), primaryHeight: 900)
+        XCTAssertEqual(flipped, CGRect(x: 40, y: 782, width: 2, height: 18))
+        // A display above the primary one has negative y from the top left.
+        XCTAssertEqual(IndicatorPlacement.flipped(CGRect(x: 0, y: -300, width: 2, height: 18), primaryHeight: 900).minY, 1182)
     }
 
     func testADroppedOvoStaysWhereItWasDroppedAndOnScreen() {

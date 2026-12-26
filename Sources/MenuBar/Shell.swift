@@ -68,6 +68,9 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var panelDue = false
     /// The same wait, for a request that shows the indicator instead.
     private var indicatorDue: IndicatorStyle?
+    /// Where the focused field said its text cursor is when an into-app
+    /// request started, for an indicator turned on to sit there; else nil.
+    private var indicatorCaret: CGRect?
     /// The hints for the request the panel shows: its own chord, and where an
     /// into-app request will put the text.
     private var panelHints: PanelShortcuts?
@@ -92,7 +95,12 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// The pill, orb or Ovo some shortcut dictations show instead of the panel.
     private lazy var indicator = IndicatorPanel(presentation: presentation,
                                                 expand: { [weak self] in self?.expandIndicator() },
-                                                moved: { [weak self] in self?.dropped = $0; self?.saveDropped() })
+                                                moved: { [weak self] in
+        // Dragged away from the text cursor, Ovo moves for that dictation only.
+        guard let self, indicatorCaret == nil else { return }
+        dropped = $0
+        saveDropped()
+    })
     /// Where Ovo was dropped, until it is saved once no request needs the
     /// settings it started with (`saveDropped`).
     private var dropped: IndicatorOffset?
@@ -609,6 +617,7 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         panelHints = nil
         (panelDue, indicatorDue) = (false, nil)
         compact = false
+        indicatorCaret = nil
         let style = preferences.settings?.indicator(intoApp: intoApp) ?? .panel
         var destination: String?
         if intoApp {
@@ -626,6 +635,9 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             let live = preferences.settings.map { $0.useStreaming && $0.provider != "openrouter" } ?? false
             destination = delivery.appName.map { live ? "Types into \($0) as you speak." : "Pastes into \($0) when done." }
                 ?? "No text field has focus, so this opens for review."
+            if case .success(let field) = target, preferences.settings?.placesAtCursor(intoApp: intoApp) == true {
+                indicatorCaret = AutoPaste.caretRect(field)
+            }
         }
         // Also for the indicator, which a click on Ovo turns into the panel.
         if let registered {
@@ -772,17 +784,32 @@ final class ShellDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// The menu bar ring's recording fill in the saved theme.
     private var ringFill: NSColor? { Theme(preferences.settings?.appTheme ?? .classic).recordingRing }
 
-    /// Where the settings put it, on the screen with the pointer: under the
-    /// menu bar unless moved to a side or corner.
+    /// Where the settings put it: beside the text cursor when that is turned
+    /// on and the app reported it; otherwise on the screen with the pointer,
+    /// under the menu bar unless moved to a side or corner.
     private func showIndicator(_ style: IndicatorStyle) {
+        let settings = preferences.settings
+        let size = settings?.ovoScale ?? .medium
+        if let caret = indicatorCaret, let primary = NSScreen.screens.first {
+            let rect = IndicatorPlacement.flipped(caret, primaryHeight: primary.frame.height)
+            if let screen = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: rect.midX, y: rect.midY)) }) {
+                let room = switch style {
+                case .ovo: CGSize(width: size.points, height: size.points)
+                case .orb: CGSize(width: IndicatorPlacement.height, height: IndicatorPlacement.height)
+                default: CGSize(width: IndicatorPlacement.pillWidth, height: IndicatorPlacement.height)
+                }
+                indicator.show(style, ovo: settings?.ovoEgg ?? .classic, size: size, theme: settings?.appTheme ?? .classic,
+                               at: .caret(rect, size: room, canvas: IndicatorPlacement.canvas(for: style, size: size),
+                                          visible: IndicatorPanel.visibleFrame(of: screen)))
+                return
+            }
+        }
         let mouse = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main
         else { return }
-        let settings = preferences.settings
         var position = settings.flatMap { IndicatorPosition(rawValue: $0.indicatorPosition) } ?? .top
         var offset = settings?.indicatorOffset
         if let dropped { (position, offset) = (.custom, dropped) }
-        let size = settings?.ovoScale ?? .medium
         // Only Ovo can be dragged, so only Ovo goes where it was dropped.
         indicator.show(style, ovo: settings?.ovoEgg ?? .classic, size: size, theme: settings?.appTheme ?? .classic,
                        at: .at(position, canvas: IndicatorPlacement.canvas(for: style, size: size),

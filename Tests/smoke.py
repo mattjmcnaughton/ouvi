@@ -178,6 +178,12 @@ def smoke(root, server):
     assert (shown["indicator_style"], shown["indicator_position"], shown["indicator_for_record"]) == ("ovo", "bottom_right", True)
     assert (shown["ovo_style"], shown["theme"]) == ("ghost", "holiday")
     assert (shown["indicator_offset"], shown["ovo_size"]) == (None, "medium")
+    # At the text cursor is a switch of its own, off unless turned on, and not a position.
+    assert shown["indicator_at_cursor"] is False
+    save(b"config_invalid: settings", indicator_position="cursor")
+    save(indicator_style="orb", indicator_position="bottom", indicator_at_cursor=True)
+    shown = json.loads(run(helper, "settings", "show"))["settings"]
+    assert (shown["indicator_at_cursor"], shown["indicator_position"]) == (True, "bottom")
     save(indicator_style="ovo", indicator_position="custom", indicator_offset={"x": 0.25, "y": 1}, ovo_size="large")
     shown = json.loads(run(helper, "settings", "show"))["settings"]
     assert (shown["indicator_position"], shown["indicator_offset"], shown["ovo_size"]) == \

@@ -58,6 +58,63 @@ struct IndicatorPlacement: Equatable {
                                   alignment: Alignment(horizontal: horizontal, vertical: vertical))
     }
 
+    /// Beside the text cursor without covering it, its line or the text
+    /// above: below and to the right, where macOS puts its own dictation
+    /// marker, or to the left near the screen's right edge, or above near its
+    /// bottom. `size` is the most room the indicator needs inside `canvas`.
+    static func caret(_ caret: CGRect, size: CGSize, canvas: CGSize, visible: CGRect) -> IndicatorPlacement {
+        let right = caret.maxX + gap + size.width <= visible.maxX
+        let below = caret.minY - gap - size.height >= visible.minY
+        // The indicator's own edges, kept on screen even for a cursor that is not.
+        var x = right ? caret.maxX + gap : caret.minX - gap - size.width
+        var y = below ? caret.minY - gap - size.height : caret.maxY + gap
+        x = min(max(x, visible.minX), max(visible.minX, visible.maxX - size.width))
+        y = min(max(y, visible.minY), max(visible.minY, visible.maxY - size.height))
+        // The pill's window is wider than a short pill or the orb; pin the indicator to the corner nearest the cursor.
+        let originX = right ? x - margin : x + size.width + margin - canvas.width
+        return IndicatorPlacement(frame: CGRect(x: originX, y: y - margin, width: canvas.width, height: canvas.height),
+                                  alignment: Alignment(horizontal: right ? .leading : .trailing, vertical: .center))
+    }
+
+    /// The text cursor at the end of the text, where there is no character
+    /// after it to measure, from what the app reports in Accessibility's
+    /// coordinates (y grows downward): `previous` is the last character's
+    /// rectangle, `empty` the empty range's at the cursor, and `fieldTop` the
+    /// field's top edge. AppKit text views report the empty range at the right
+    /// x but a line too high, and web views often report nothing for a line
+    /// break, so neither rectangle is enough alone.
+    static func caret(afterLast previous: CGRect?, empty: CGRect?, fieldTop: CGFloat?) -> CGRect? {
+        guard let previous else {
+            // An empty field, or a line the app says nothing more about.
+            guard var caret = empty else { return nil }
+            if let fieldTop, caret.minY < fieldTop { caret.origin.y = fieldTop }
+            return CGRect(x: caret.minX, y: caret.minY, width: 0, height: caret.height)
+        }
+        let after = CGRect(x: previous.maxX, y: previous.minY, width: 0, height: previous.height)
+        guard let empty else { return after }
+        // Already below the last character's line: this app places empty ranges itself.
+        if empty.minY >= previous.maxY - 1 { return CGRect(x: empty.minX, y: empty.minY, width: 0, height: empty.height) }
+        // Not at the last character's trailing edge: that character ended its
+        // line, and the cursor starts the next one.
+        if previous.maxX < empty.minX - 1.5 || previous.maxX > empty.maxX + 1.5 {
+            return CGRect(x: empty.minX, y: previous.maxY, width: 0, height: previous.height)
+        }
+        return after
+    }
+
+    /// The text cursor on an empty line of a web view, which reports nothing
+    /// for a line break or the empty line after it: `breaks` lines below
+    /// `last`, the nearest character it does place, at the field's left edge.
+    static func caret(below last: CGRect, breaks: Int, fieldLeft: CGFloat) -> CGRect {
+        CGRect(x: fieldLeft, y: last.minY + CGFloat(breaks) * last.height, width: 0, height: last.height)
+    }
+
+    /// Accessibility reports rectangles from the top left of the primary
+    /// display; AppKit places windows from its bottom left.
+    static func flipped(_ rect: CGRect, primaryHeight: CGFloat) -> CGRect {
+        CGRect(x: rect.minX, y: primaryHeight - rect.maxY, width: rect.width, height: rect.height)
+    }
+
     /// Where the window's corner may go: anywhere that keeps the indicator,
     /// though not its clear margin, on the visible screen.
     private static func room(canvas: CGSize, visible: CGRect) -> (x: ClosedRange<CGFloat>, y: ClosedRange<CGFloat>) {

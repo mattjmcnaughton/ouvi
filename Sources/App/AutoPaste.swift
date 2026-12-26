@@ -32,8 +32,10 @@ public struct PasteTarget {
 }
 
 /// Delivery into the focused app, through Accessibility. Reads only the
-/// frontmost app's focused element, its role and whether it has a text
-/// selection range; posts ⌘V or typed text, and never Return.
+/// frontmost app's focused element, its role, whether it has a text
+/// selection range and, for an indicator placed at the text cursor, where
+/// that range or the character beside it is on screen; posts ⌘V or typed
+/// text, and never Return.
 @MainActor
 public enum AutoPaste {
     /// Accessibility, and permission to post keyboard events: macOS drops
@@ -66,6 +68,60 @@ public enum AutoPaste {
         else { return .failure(.noTextField) }
         return .success(PasteTarget(appName: app.localizedName ?? "the app", pid: app.processIdentifier, element: element))
     }
+
+    /// Where the target's text cursor is on screen, measured from the top
+    /// left of the primary display, or nil when the app does not say. Asks
+    /// for the selection's range, for the rectangle of that range or of the
+    /// character beside the cursor and, in an empty field, for the field's
+    /// own position: numbers and geometry, never the field's text.
+    public static func caretRect(_ target: PasteTarget) -> CGRect? {
+        var value: CFTypeRef?
+        var selection = CFRange()
+        guard AXUIElementCopyAttributeValue(target.element, kAXSelectedTextRangeAttribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXValueGetTypeID(),
+              AXValueGetValue(value as! AXValue, .cfRange, &selection), selection.location >= 0 else { return nil }
+        func bounds(_ location: Int, _ length: Int) -> CGRect? {
+            var range = CFRange(location: location, length: length)
+            var result: CFTypeRef?
+            var rect = CGRect.zero
+            // Apps without the attribute often answer with an empty rectangle at the origin.
+            guard let range = AXValueCreate(.cfRange, &range),
+                  AXUIElementCopyParameterizedAttributeValue(target.element, kAXBoundsForRangeParameterizedAttribute as CFString,
+                                                             range, &result) == .success,
+                  let result, CFGetTypeID(result) == AXValueGetTypeID(),
+                  AXValueGetValue(result as! AXValue, .cgRect, &rect), rect.height > 0, rect.height < 400,
+                  rect.origin.x.isFinite, rect.origin.y.isFinite, rect.width.isFinite else { return nil }
+            return rect
+        }
+        if selection.length > 0 { return bounds(selection.location, selection.length) }
+        // AppKit text views place an empty range a line too high, so measure
+        // the character after the cursor. At the end of the text there is
+        // none, and `IndicatorPlacement.caret(afterLast:)` works it out.
+        if let next = bounds(selection.location, 1) {
+            return CGRect(x: next.minX, y: next.minY, width: 0, height: next.height)
+        }
+        let empty = bounds(selection.location, 0)
+        if let previous = selection.location > 0 ? bounds(selection.location - 1, 1) : nil {
+            return IndicatorPlacement.caret(afterLast: previous, empty: empty, fieldTop: nil)
+        }
+        var position: CFTypeRef?
+        var origin = CGPoint.zero
+        guard AXUIElementCopyAttributeValue(target.element, kAXPositionAttribute as CFString, &position) == .success,
+              let position, CFGetTypeID(position) == AXValueGetTypeID(),
+              AXValueGetValue(position as! AXValue, .cgPoint, &origin) else {
+            return IndicatorPlacement.caret(afterLast: nil, empty: empty, fieldTop: nil)
+        }
+        if empty != nil { return IndicatorPlacement.caret(afterLast: nil, empty: empty, fieldTop: origin.y) }
+        // A web view places neither a line break nor the empty line after it:
+        // count the breaks back to the nearest character it does place.
+        for back in 2...4 where selection.location >= back {
+            if let last = bounds(selection.location - back, 1) {
+                return IndicatorPlacement.caret(below: last, breaks: back - 1, fieldLeft: origin.x)
+            }
+        }
+        return nil
+    }
+
 
     /// Nil while the target still has focus in the frontmost app and no
     /// password field is active.

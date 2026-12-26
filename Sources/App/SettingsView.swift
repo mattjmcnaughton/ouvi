@@ -87,6 +87,7 @@ struct SettingsView: View {
         var indicatorPosition = IndicatorPosition.top
         /// Where Ovo was dropped: kept as it is, since only a drag changes it.
         var indicatorOffset: IndicatorOffset?
+        var indicatorAtCursor = false
         var ovo = OvoStyle.classic
         var ovoSize = OvoSize.medium
         var theme = AppTheme.classic
@@ -130,6 +131,7 @@ struct SettingsView: View {
             indicatorStyle = stored.flatMap { IndicatorStyle(rawValue: $0.indicatorStyle) } ?? .pill
             indicatorPosition = stored.flatMap { IndicatorPosition(rawValue: $0.indicatorPosition) } ?? .top
             indicatorOffset = stored?.indicatorOffset
+            indicatorAtCursor = stored?.indicatorAtCursor ?? false
             ovo = stored?.ovoEgg ?? .classic
             ovoSize = stored?.ovoScale ?? .medium
             theme = stored?.appTheme ?? .classic
@@ -167,6 +169,7 @@ struct SettingsView: View {
             result.indicatorStyle = indicatorStyle.rawValue
             result.indicatorPosition = indicatorPosition.rawValue
             result.indicatorOffset = indicatorOffset
+            result.indicatorAtCursor = indicatorAtCursor
             result.ovoStyle = ovo.rawValue
             result.ovoSize = ovoSize.rawValue
             result.theme = theme.rawValue
@@ -455,6 +458,14 @@ struct SettingsView: View {
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else if draft.indicatorPosition == .custom {
                 Text("Only a mascot can be dragged, so this sits under the menu bar.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Toggle(isOn: $draft.indicatorAtCursor) { HStack { Text("Show it at the text cursor"); Spacer() } }
+                .toggleStyle(.switch)
+            if draft.indicatorAtCursor {
+                Text(draft.pasteEnabled
+                     ? "While dictating into an app, ouvi asks it where its text cursor is, never for its text. The record shortcut, and apps that don’t say, use Position."
+                     : "Only while dictating into an app, which is off in Shortcuts.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -948,7 +959,7 @@ struct SettingsView: View {
                         }.controlSize(.small)
                     }
                 }
-                Text("ouvi reads only which field has focus, never its text. It never presses Return, and skips password fields.")
+                Text("ouvi reads only which field has focus\(cursorPlaced ? " and where its text cursor is" : ""), never its text. It never presses Return, and skips password fields.")
                     .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Link("How to allow it", destination: AutoPaste.guideURL).font(.system(size: 11))
             }
@@ -958,6 +969,9 @@ struct SettingsView: View {
             accessibilityAllowed = AutoPaste.trusted
         }
     }
+
+    /// The indicator is turned on to sit at the text cursor, which asks the app for it.
+    private var cursorPlaced: Bool { draft.stored.placesAtCursor(intoApp: true) }
 
     private func shortcutRow(_ label: String, placeholder: String, text: Binding<String>) -> some View {
         let parsed = Shortcut(text.wrappedValue)

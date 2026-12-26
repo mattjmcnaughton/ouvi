@@ -138,6 +138,10 @@ public struct StoredSettings: Equatable, Sendable, Codable {
     public var indicatorPosition = IndicatorPosition.top.rawValue
     /// Where Ovo was last dropped, for the `custom` position; nil until it is.
     public var indicatorOffset: IndicatorOffset?
+    /// An into-app dictation shows the pill, orb or Ovo beside the text cursor
+    /// of the field it is going to, instead of at `indicatorPosition`. Off by
+    /// default: it asks the app where that cursor is (`AutoPaste.caretRect`).
+    public var indicatorAtCursor = false
     /// An `OvoSize`, for the Ovo indicator.
     public var ovoSize = OvoSize.medium.rawValue
     /// The record shortcut uses the indicator too, until review opens.
@@ -171,7 +175,7 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         case useStreaming, saveTranscripts, transcriptsDir, postprocess, cleanupProvider, cleanupBaseUrl, cleanupModel, pasteShortcut
         case playSounds, trackUsage, showCosts
         case indicatorStyle, indicatorPosition, indicatorForRecord, ovoStyle, theme
-        case indicatorOffset, ovoSize
+        case indicatorOffset, ovoSize, indicatorAtCursor
         case postProcessingInstructions
         case mode, modeApps
         case checkForUpdates
@@ -211,6 +215,7 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         indicatorPosition = try values.decodeIfPresent(String.self, forKey: .indicatorPosition)
             ?? IndicatorPosition.top.rawValue
         indicatorOffset = try values.decodeIfPresent(IndicatorOffset.self, forKey: .indicatorOffset)
+        indicatorAtCursor = try values.decodeIfPresent(Bool.self, forKey: .indicatorAtCursor) ?? false
         ovoSize = try values.decodeIfPresent(String.self, forKey: .ovoSize) ?? OvoSize.medium.rawValue
         indicatorForRecord = try values.decodeIfPresent(Bool.self, forKey: .indicatorForRecord) ?? false
         ovoStyle = try values.decodeIfPresent(String.self, forKey: .ovoStyle) ?? OvoStyle.classic.rawValue
@@ -252,6 +257,7 @@ public struct StoredSettings: Equatable, Sendable, Codable {
         try values.encode(indicatorStyle, forKey: .indicatorStyle)
         try values.encode(indicatorPosition, forKey: .indicatorPosition)
         try values.encode(indicatorOffset, forKey: .indicatorOffset)
+        try values.encode(indicatorAtCursor, forKey: .indicatorAtCursor)
         try values.encode(ovoSize, forKey: .ovoSize)
         try values.encode(indicatorForRecord, forKey: .indicatorForRecord)
         try values.encode(ovoStyle, forKey: .ovoStyle)

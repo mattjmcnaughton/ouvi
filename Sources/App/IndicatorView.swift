@@ -327,4 +327,11 @@ extension StoredSettings {
         guard intoApp || indicatorForRecord else { return .panel }
         return IndicatorStyle(rawValue: indicatorStyle) ?? .pill
     }
+
+    /// The indicator goes beside the text cursor: only for an into-app
+    /// dictation, only when that is turned on, and only for a style that has
+    /// a window to place. Nothing else may ask an app where its cursor is.
+    func placesAtCursor(intoApp: Bool) -> Bool {
+        intoApp && indicatorAtCursor && [.pill, .orb, .ovo].contains(indicator(intoApp: true))
+    }
 }
