@@ -50,6 +50,13 @@ behavior. Delivery must never press Return, Enter, or Tab, and must never read
 the destination field's contents. A paste may borrow the clipboard only for
 that paste, writing with `currentHostOnly`, and puts the user's earlier
 contents back unless something else wrote to it in the meantime.
+Besides whether that field has focus, ouvi may ask it only where its text
+cursor is on screen (the selection's range, and the position and size of that
+range, of the characters beside it and of the field; never text), to place the
+recording indicator there. That read is opt-in as well: it may happen only
+during an into-app dictation, and only while the user has turned on showing
+the indicator at the text cursor, a setting that is off by default. With the
+setting off, ouvi must never make it.
 
 Explicit Copy and Cut writes must disable Universal Clipboard sharing using the
 macOS `currentHostOnly` option. This does not prevent local clipboard managers
@@ -88,8 +95,10 @@ with `swiftc` and system frameworks. Keep the app native to macOS conventions
 (system colors, materials, standard controls, and Microphone-only permissions
 by default) rather than adding cross-platform layers or build frameworks.
 Accessibility may be requested only when the user turns on into-app delivery
-(§3), and nothing else may depend on it. Every other feature must work, and
-ouvi must stay fully usable, without it.
+(§3), and may be used only during an into-app dictation: to deliver its text
+and, only while the user has turned on showing the recording indicator at the
+text cursor (§3), to place it there. Nothing else may depend on it. Every
+other feature must work, and ouvi must stay fully usable, without it.
 
 ## Governance
 
@@ -111,6 +120,17 @@ limitations rather than treating a written policy as executable enforcement.
   focused field is the main workflow gap compared with other dictation apps,
   and a separate, off-by-default shortcut keeps review as the default path and
   keeps every other feature free of Accessibility.
+- 2026-12-26, agreed by the project owner on condition that it is opt-in:
+  §3 and §7 allow an into-app dictation to ask the focused field where its
+  text cursor is on screen, to place the recording indicator beside it, only
+  while the user has turned on showing the indicator at the text cursor.
+  Rationale: the indicator is most useful where the user is already looking.
+  The read is geometry only (the selection's range, and the position and size
+  of that range, of the characters beside it and of the field; never the
+  field's text), happens only during an into-app dictation, and needs no
+  permission beyond the one into-app delivery already has. The setting is off
+  by default: until the user turns it on, ouvi never makes the read and the
+  indicator stays where its Position setting puts it.
 
 ## Document ownership
 
