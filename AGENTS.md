@@ -341,10 +341,13 @@ rather than claiming an immutable OS pin.
    deployment target, that the helper runs through a symlink as the cask's
    `binary` link runs it, and the DMG's contents and seal. The macOS 26 check
    runs inside `package` because a second `macos-26` job can wait for a runner
-   until GitHub cancels it, as happened to v0.1.2.
-3. `publish` (`ubuntu-24.04`) creates GitHub release `vX.Y.Z` titled
-   `ouvi X.Y.Z` with all four files and notes that end in
-   ``sha256 `<zip hash>` ``, after a ``DMG sha256 `<hash>` `` line.
+   until GitHub cancels it, as happened to v0.1.2. `verify` does not block
+   `publish`: the `macos-15` queue starved the same way three times for
+   v1.8.0. Check that it passed before the cask is updated, and pull the
+   release if it failed.
+3. `publish` (`ubuntu-24.04`) runs once `package` passes. It creates GitHub
+   release `vX.Y.Z` titled `ouvi X.Y.Z` with all four files and notes that end
+   in ``sha256 `<zip hash>` ``, after a ``DMG sha256 `<hash>` `` line.
 
 The cask in `mattjmcnaughton/homebrew-tap` downloads
 `releases/download/vX.Y.Z/ouvi-X.Y.Z.zip` and installs `ouvi.app` from its
@@ -363,7 +366,7 @@ Workflow security rules:
 - Keep token permissions read-only (`permissions: contents: read`). The one
   exception is `release.yml`'s `publish` job, which gets `contents: write` to
   create the release; it checks out no code and only uploads files the
-  read-only jobs built and verified.
+  read-only `package` job built and verified.
 - Set explicit job timeouts and use a throwaway unlocked Keychain.
 - No secrets, other write token permissions, arbitrary shell inputs,
   `pull_request_target`, deployment beyond that tag-triggered release, or real
