@@ -8,7 +8,8 @@ and notarization, which start with 1.8.1.
 **Short version:** ouvi is plain Swift that uses only Apple's own frameworks.
 It has no third-party code. It sends your audio to one place: the speech-to-text
 provider you set up (OpenAI, OpenRouter, or a Custom address). It sends no
-analytics or crash reports, has no updater, and never saves recordings.
+analytics or crash reports, checks for updates only when you ask or turn on
+the daily check, and never saves recordings.
 Sending transcript text for post-processing and saving text to disk are separate
 choices. Both default to off, including for existing settings files.
 

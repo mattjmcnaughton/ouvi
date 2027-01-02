@@ -88,7 +88,7 @@ Terminals work the same as other apps. Ghostty exposes its terminal to Accessibi
 
 - **Scribe streaming doesn't type live.** Scribe rewrites earlier words as you speak, so ouvi pastes after Stop. The live preview shows only with the indicator set to Panel in Settings › General. OpenAI-style streaming types live, including into Ghostty.
 - **Post-processing is skipped once words have been typed live**, because ouvi won't rewrite text that's already in your terminal.
-- **Rebuilding an ad-hoc signed copy breaks the keystroke permission without warning.** If that happens, ouvi asks you to allow it again instead of reporting a paste that never happened.
+- **Rebuilding a copy from source breaks the keystroke permission without warning**, because local builds are signed ad hoc. Releases keep it across upgrades. If that happens, ouvi asks you to allow it again instead of reporting a paste that never happened.
 
 ### Optional transcript post-processing and history
 
