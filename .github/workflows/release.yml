@@ -2,12 +2,11 @@ name: Release
 
 # On a version tag (vX.Y.Z): build ouvi.app stamped with that version on macOS 26
 # (so macOS 26 and later get Liquid Glass), run the unit and loopback smoke
-# tests, package ouvi-X.Y.Z.zip (ditto) and ouvi-X.Y.Z.dmg (hdiutil) with their
-# SHA-256 files, check both on macOS 26, then publish them as GitHub release
-# vX.Y.Z while a separate job checks them again on macOS 15. Only the publish
-# job can write. The Homebrew cask is not written here: a separate
-# process reads the checksum from the release (the .sha256 asset, the last line
-# of the notes, or the asset's digest) and updates mattjmcnaughton/homebrew-tap.
+# tests, and package and check the ad-hoc signed zip and DMG the same way the
+# release is packaged. It publishes nothing: the build Mac builds the tag with
+# a Developer ID, notarizes it and uploads a draft (scripts/release.sh), and
+# publish.yml publishes that draft once it passes Gatekeeper on macOS 15.
+# publish.yml requires this run to have passed. See docs/RELEASING.md.
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
@@ -58,7 +57,7 @@ jobs:
           security list-keychains -d user -s "$keychain"
           security default-keychain -s "$keychain"
           python3 Tests/smoke.py
-      - name: Package the zip, the DMG and their checksums
+      - name: Package the zip, the DMG and their checksums, as scripts/release.sh does
         run: |
           zip="ouvi-$OUVI_VERSION.zip"
           dmg="ouvi-$OUVI_VERSION.dmg"
@@ -77,80 +76,3 @@ jobs:
           ls -l
       - name: Check the zip and DMG on macOS 26
         run: bash Tests/check-release.sh "$RUNNER_TEMP/release" "$OUVI_VERSION"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: ouvi-${{ github.ref_name }}
-          path: ${{ runner.temp }}/release/
-          if-no-files-found: error
-          retention-days: 7
-
-  verify:
-    # The package job already checked these files on macOS 26; this checks
-    # them on the oldest supported macOS. It does not block publish: GitHub's
-    # macOS runners can go unassigned until the job is cancelled (v0.1.2 on
-    # macos-26, v1.8.0 on macos-15 three times). If it fails, pull the release
-    # before the cask is updated.
-    name: Check zip and DMG on macOS 15
-    needs: package
-    runs-on: macos-15
-    timeout-minutes: 10
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: ouvi-${{ github.ref_name }}
-          path: ${{ runner.temp }}/release
-      - name: Check the zip as Homebrew installs it and the DMG as Finder mounts it
-        run: bash Tests/check-release.sh "$RUNNER_TEMP/release" "${GITHUB_REF_NAME#v}"
-
-  publish:
-    needs: package
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    # The only job that can write: it creates the release and uploads the files
-    # the package job built and checked.
-    permissions:
-      contents: write
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: ouvi-${{ github.ref_name }}
-          path: ${{ runner.temp }}/release
-      - name: Create the GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version=${GITHUB_REF_NAME#v}
-          zip="ouvi-$version.zip"
-          dmg="ouvi-$version.dmg"
-          cd "$RUNNER_TEMP/release"
-          sha256sum -c "$zip.sha256" "$dmg.sha256"
-          sha=$(cut -d ' ' -f 1 "$zip.sha256")
-          dmg_sha=$(cut -d ' ' -f 1 "$dmg.sha256")
-          [[ $sha =~ ^[0-9a-f]{64}$ && $dmg_sha =~ ^[0-9a-f]{64}$ ]] || { echo "::error::bad checksum file"; exit 1; }
-          cat > notes.md <<EOF
-          Install with Homebrew:
-
-          \`\`\`sh
-          brew install --cask mattjmcnaughton/tap/ouvi
-          \`\`\`
-
-          Or download \`$dmg\`, open it, and drag ouvi to Applications.
-
-          ouvi is ad-hoc signed and not notarized, so macOS blocks the first launch. Open it once, then go to System Settings › Privacy & Security, click Open Anyway, confirm Open Anyway, and enter your Mac password. Or run \`xattr -dr com.apple.quarantine /Applications/ouvi.app\` before opening it.
-
-          DMG sha256 \`$dmg_sha\`
-
-          sha256 \`$sha\`
-          EOF
-          # The cask process reads the zip's checksum from the notes' last line.
-          gh release create "$GITHUB_REF_NAME" "$zip" "$zip.sha256" "$dmg" "$dmg.sha256" -R "$GITHUB_REPOSITORY" \
-            --verify-tag --title "ouvi $version" --notes-file notes.md

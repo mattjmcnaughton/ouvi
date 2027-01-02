@@ -15,6 +15,11 @@ cp LICENSE Resources/AppIcon.icns Resources/post-processing-instructions.md "$co
 cp -R Resources/modes "$contents/Resources/modes"
 cp Info.plist "$contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$version" "$contents/Info.plist"
+# Ad hoc by default. Releases set OUVI_SIGN_IDENTITY to a Developer ID Application
+# identity, which adds the hardened runtime and a secure timestamp for notarization.
+identity=${OUVI_SIGN_IDENTITY:--}
+sign=(codesign --force --sign "$identity")
+[ "$identity" = - ] || sign+=(--options runtime --timestamp)
 
 build() {
     local output=$1
@@ -22,11 +27,13 @@ build() {
     xcrun swiftc -target arm64-apple-macos15.3 -Osize -whole-module-optimization \
         -Xlinker -dead_strip Sources/Shared/*.swift "$@" -o "$output"
     strip -x "$output"
-    codesign --force --sign - --identifier com.mattjmcnaughton.ouvi "$output"
+    "${sign[@]}" --identifier com.mattjmcnaughton.ouvi "$output"
 }
+# The helper is signed before the app, whose seal covers it. Only the app
+# records audio, so only its signature carries the microphone entitlement.
 build "$contents/Helpers/ouvi" Sources/Helper/*.swift
 build "$contents/MacOS/ouvi" Sources/App/*.swift Sources/MenuBar/*.swift
-codesign --force --sign - "$stage/ouvi.app"
+"${sign[@]}" --entitlements ouvi.entitlements "$stage/ouvi.app"
 codesign --verify --deep --strict "$stage/ouvi.app"
 mv "$stage/ouvi.app" "$app"
 du -sh "$app"

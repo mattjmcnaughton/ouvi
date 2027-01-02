@@ -1,0 +1,132 @@
+name: Publish
+
+# Publishes a draft release that scripts/release.sh uploaded from the build
+# Mac, which starts this workflow. It holds no secrets: only GITHUB_TOKEN.
+# 1. fetch: the tag passed the Release workflow, and its draft's files.
+# 2. check: on a clean macOS 15 runner, the files are signed by team
+#    3PTG9HCAYZ's Developer ID, notarized and stapled, and Gatekeeper accepts
+#    them as "Notarized Developer ID".
+# 3. publish: the draft still holds exactly the checked files; publish it.
+# 4. confirm: download the public zip and DMG on macOS 15 and check them again.
+# Reading a draft needs contents: write, so fetch and publish write and check
+# out no code; check and confirm run the repository's script read-only.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version tag (vX.Y.Z) whose draft release to publish
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag }}
+  TEAM_ID: 3PTG9HCAYZ
+
+jobs:
+  fetch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check the tag passed the Release workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ $TAG =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "::error::$TAG is not vX.Y.Z."; exit 1; }
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          passed=$(gh run list -R "$GITHUB_REPOSITORY" --workflow release.yml --commit "$sha" --event push \
+            --json conclusion --jq 'map(select(.conclusion == "success")) | length')
+          [ "$passed" -gt 0 ] || { echo "::error::The Release workflow has not passed for $TAG ($sha)."; exit 1; }
+      - name: Download the draft's files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ "$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true ] ||
+            { echo "::error::$TAG is not a draft release."; exit 1; }
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D "$RUNNER_TEMP/release"
+          ls -l "$RUNNER_TEMP/release"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: draft-${{ inputs.tag }}
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          retention-days: 7
+
+  check:
+    name: Check notarization and Gatekeeper on macOS 15
+    needs: fetch
+    runs-on: macos-15
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: draft-${{ inputs.tag }}
+          path: ${{ runner.temp }}/release
+      - name: Check codesign, the stapled tickets and spctl
+        run: bash Tests/check-release.sh "$RUNNER_TEMP/release" "${TAG#v}" "$TEAM_ID"
+
+  publish:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: draft-${{ inputs.tag }}
+          path: ${{ runner.temp }}/checked
+      - name: Publish the draft if it holds the checked files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D "$RUNNER_TEMP/current"
+          diff -r "$RUNNER_TEMP/checked" "$RUNNER_TEMP/current" ||
+            { echo "::error::The draft changed after it was checked; run scripts/release.sh again."; exit 1; }
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest
+
+  confirm:
+    name: Download the public release on macOS 15
+    needs: publish
+    runs-on: macos-15
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+      - name: Download as Homebrew and a browser do, then check
+        run: |
+          version=${TAG#v}
+          mkdir "$RUNNER_TEMP/public"
+          cd "$RUNNER_TEMP/public"
+          for file in "ouvi-$version.zip" "ouvi-$version.zip.sha256" "ouvi-$version.dmg" "ouvi-$version.dmg.sha256"; do
+            curl -fsSL --retry 3 -o "$file" "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$file"
+          done
+          cd "$GITHUB_WORKSPACE"
+          bash Tests/check-release.sh "$RUNNER_TEMP/public" "$version" "$TEAM_ID"
