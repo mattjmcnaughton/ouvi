@@ -21,29 +21,24 @@ brew install --cask mattjmcnaughton/tap/ouvi
 
 ouvi needs an Apple silicon Mac running macOS 15.3 or later. It's about 2 MB and has no dependencies.
 
-### First launch: macOS will block it once
+### Signed and notarized
 
-ouvi isn't signed with an Apple Developer ID or notarized yet, so Gatekeeper blocks the first launch. That's expected. You have two ways to allow it:
+Releases are signed with ouvi's Apple Developer ID and notarized by Apple, so ouvi opens like any other app you download. The first time you open it, and again after each upgrade, macOS asks whether you want to open an app downloaded from the internet and says Apple checked it for malicious software; click **Open**. [Permissions](docs/PERMISSIONS.md) walks through each permission ouvi uses, why it needs it, and how to check or revoke it.
 
-**Through System Settings** (no Terminal):
-
-1. Open ouvi. macOS shows **"ouvi" Not Opened**: "Apple could not verify "ouvi" is free of malware…". Click **Done**.
-2. Open **System Settings › Privacy & Security**, scroll to Security, and next to **"ouvi" was blocked to protect your Mac**, click **Open Anyway**.
-3. A second dialog asks **Open "ouvi"?** Click **Open Anyway** again, then enter your Mac's administrator name and password.
-
-**Or with one command**, before opening it:
+To check a copy yourself:
 
 ```sh
-xattr -dr com.apple.quarantine /Applications/ouvi.app
+codesign -dv --verbose=2 /Applications/ouvi.app   # Authority=Developer ID Application: … (3PTG9HCAYZ), TeamIdentifier=3PTG9HCAYZ
+spctl --assess -vv /Applications/ouvi.app         # accepted, source=Notarized Developer ID
 ```
 
-You only do this once per install. [Permissions](docs/PERMISSIONS.md) walks through each permission ouvi uses, why it needs it, and how to check or revoke it.
+Versions before 1.8.1 were signed ad hoc and not notarized, so macOS blocked their first launch until you allowed it in System Settings › Privacy & Security.
 
 ### Updates
 
 Homebrew is the only way ouvi updates. Right-click the menu bar icon and choose **Check for Updates…**, or turn on **Check for updates daily** in Settings › General (off by default). When the tap has a newer version, the icon gets a dot and the popover offers **Install…**. After you confirm, ouvi runs `brew update` and `brew upgrade --cask mattjmcnaughton/tap/ouvi`, then reopens as the new version. A copy you didn't install with the cask, such as a build from source, says so and changes nothing.
 
-Each ouvi build is signed ad hoc, so Homebrew puts the quarantine flag back on every upgrade. An upgrade from ouvi's menu removes it before reopening, as the command above does. If you run `brew upgrade` yourself, Gatekeeper blocks the next launch until you allow ouvi again. Either way, macOS may ask again for microphone access, and for Accessibility if you dictate into apps. Homebrew's output from the last in-app upgrade is in `~/.local/state/ouvi/logs/update.log`.
+Because every release carries the same Developer ID signature, macOS keeps your microphone and Accessibility permissions and your Keychain approval across upgrades, whether you upgrade from ouvi's menu or run `brew upgrade` yourself. The one exception is the first upgrade from an ad hoc version to a signed one, which asks for them once more. Homebrew's output from the last in-app upgrade is in `~/.local/state/ouvi/logs/update.log`.
 
 ## Set up
 
@@ -208,7 +203,7 @@ just build
 just install
 ```
 
-`just build` writes `.build/ouvi.app` and refuses to overwrite an existing build. Prefix it with `OUVI_VERSION=x.y.z` to stamp a version, or `DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer` to pick an Xcode. `just install` quits a running copy, moves the build to `~/Applications/ouvi.app`, and opens it; set `OUVI_INSTALL_DIR=/Applications` to install there instead, and use the same variable for the other recipes. Don't also install the cask, since both copies share one bundle ID. Because the build is signed ad hoc, macOS asks for microphone access again after each install.
+`just build` writes `.build/ouvi.app` and refuses to overwrite an existing build. Prefix it with `OUVI_VERSION=x.y.z` to stamp a version, or `DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer` to pick an Xcode. `just install` quits a running copy, moves the build to `~/Applications/ouvi.app`, and opens it; set `OUVI_INSTALL_DIR=/Applications` to install there instead, and use the same variable for the other recipes. Don't also install the cask, since both copies share one bundle ID. Local builds are signed ad hoc, so macOS asks for microphone access again after each install, and Keychain asks again for saved keys. Only releases get the Developer ID signature, on the maintainer's build Mac; [RELEASING.md](docs/RELEASING.md) describes how. `bundle.sh` signs with a Developer ID only when `OUVI_SIGN_IDENTITY` names one.
 
 To update, run `git pull && just build && just install`. The replaced app is kept as `.build/ouvi.previous.app` until the next install. `just open` opens the app, `just logs` opens its log folder, and `just icon` rebuilds `Resources/AppIcon.icns` after you edit `AppIcon.svg`. `just uninstall` lists what it will delete and asks once, then turns off **Open at login**, quits ouvi, deletes the app, its builds, settings, logs, and saved keys, and resets microphone access.
 

@@ -1,14 +1,13 @@
 # Permissions
 
-ouvi needs one macOS permission to work: the **microphone**. You also allow it
-past Gatekeeper once, because it isn't notarized yet. Everything else here is
-optional or only shows up after an update.
+ouvi needs one macOS permission to work: the **microphone**. Apple has
+notarized it, so Gatekeeper lets it open. Everything else here is optional.
 
 | Permission | Needed? | Where you grant it |
 | --- | --- | --- |
-| [Gatekeeper first launch](#gatekeeper-first-launch) | Once per install | System Settings › Privacy & Security › Security |
+| [Gatekeeper first launch](#gatekeeper-first-launch) | One click per install or upgrade | The prompt when you first open ouvi |
 | [Microphone](#microphone) | Yes | System Settings › Privacy & Security › Microphone |
-| [Keychain](#keychain) | Only if you save an API key | A Keychain prompt, after updates |
+| [Keychain](#keychain) | Only if you save an API key | A Keychain prompt, once |
 | [Open at login](#open-at-login) | Optional, off by default | System Settings › General › Login Items |
 | [Accessibility](#accessibility) | Optional, only for Dictate into apps | System Settings › Privacy & Security › Accessibility |
 
@@ -20,47 +19,32 @@ look slightly different but use the same steps.
 
 ## Gatekeeper first launch
 
-**What it's for.** macOS blocks apps from the internet until Apple has checked
-them, a process called notarization. ouvi is signed on the build machine
-("ad hoc") instead of with an Apple Developer ID, so Apple hasn't checked it.
-You approve it once yourself.
+**What it's for.** macOS checks apps you download before their first launch.
+Releases of ouvi are signed with ouvi's Apple Developer ID (team `3PTG9HCAYZ`)
+and notarized: Apple scanned that exact build and issued a ticket for it,
+which is stapled to the app. Gatekeeper accepts it without asking Apple again.
 
-**When it happens.** The first time you open ouvi after installing it.
+**When it happens.** The first time you open ouvi after installing or
+upgrading it, macOS asks **"ouvi" is an app downloaded from the internet. Are
+you sure you want to open it?**, noting that Apple checked it for malicious
+software. Click **Open**. After an upgrade from ouvi's menu, the prompt
+appears as ouvi reopens.
 
-**How to allow it.**
-
-1. Open ouvi. macOS shows **"ouvi" Not Opened**. Click **Done**, not Move to
-   Trash.
-
-   ![The "ouvi" Not Opened dialog with Move to Trash and Done buttons](media/permissions/gatekeeper-not-opened.png)
-
-2. Open **System Settings › Privacy & Security** and scroll down to
-   **Security**. Next to **"ouvi" was blocked to protect your Mac**, click
-   **Open Anyway**.
-
-   ![The Security section of Privacy & Security, showing "ouvi" was blocked to protect your Mac with an Open Anyway button](media/permissions/gatekeeper-open-anyway.png)
-
-3. macOS asks **Open "ouvi"?** Click **Open Anyway** again.
-
-   ![The Open "ouvi"? dialog with Move to Trash, Open Anyway and Done buttons](media/permissions/gatekeeper-open-dialog.png)
-
-4. Enter your Mac's administrator name and password, then click **OK**.
-
-   ![A dialog asking for an administrator's name and password to continue with Privacy & Security](media/permissions/gatekeeper-admin-password.png)
-
-**Or with one command.** Before you open ouvi the first time, run this in
-Terminal instead of the steps above:
+**How to check it.** In Terminal:
 
 ```sh
-xattr -dr com.apple.quarantine /Applications/ouvi.app
+codesign -dv --verbose=2 /Applications/ouvi.app   # Authority=Developer ID Application: … (3PTG9HCAYZ)
+spctl --assess -vv /Applications/ouvi.app         # accepted, source=Notarized Developer ID
 ```
 
-This removes the "downloaded from the internet" mark that makes Gatekeeper
-check the app. Run it only on a copy of ouvi you installed yourself from
-Homebrew or built from source.
+A copy you built yourself is signed ad hoc, so `spctl` rejects it. macOS
+doesn't block a copy you built on the same Mac, since it never carried the
+"downloaded from the internet" mark.
 
-**How to check it.** If ouvi's ring appears in the menu bar, it's allowed. If
-macOS blocks a new version after an update, repeat these steps.
+**Versions before 1.8.1** were signed ad hoc and not notarized, so macOS showed
+**"ouvi" Not Opened**. To allow one of those, click **Done**, then **Open
+Anyway** next to **"ouvi" was blocked to protect your Mac** in **System
+Settings › Privacy & Security**, or upgrade.
 
 **What breaks without it.** ouvi doesn't open at all.
 
@@ -99,9 +83,11 @@ the recording stops. To make macOS ask again from the start, run:
 tccutil reset Microphone com.mattjmcnaughton.ouvi
 ```
 
-**After an update.** macOS ties the permission to the exact build it approved,
-and each ouvi build is signed separately, so macOS may ask again after you
-update or rebuild ouvi. Click **Allow** again.
+**After an update.** macOS ties the permission to the app's signature. Every
+release carries the same Developer ID signature, so the permission carries
+over when you update. Two cases ask again: the first update from a version
+before 1.8.1, which was signed ad hoc, and each install of a copy you built
+yourself, since those are signed ad hoc too. Click **Allow** again.
 
 **What breaks without it.** ouvi can't record, so it can't dictate. Settings,
 transcript history and the command line (`ouvi transcribe`, which reads a
@@ -116,15 +102,16 @@ the macOS store for passwords, under names starting with
 This isn't a Privacy & Security permission, and you never grant it in System
 Settings.
 
-**When macOS asks.** When you save a key, macOS records which build of ouvi's
-helper may read it without asking. That is the exact helper binary, since ouvi
-is signed ad hoc. After you update or rebuild ouvi, the new helper is a
-different binary, so macOS asks whether ouvi may use the saved key. The prompt
-usually appears the next time you record, or as soon as ouvi starts if you use
-a Custom address.
+**When macOS asks.** When you save a key, macOS records which program may read
+it without asking: ouvi's helper, identified by its Developer ID signature, so
+updates keep that approval. macOS asks whether ouvi may use a saved key when a
+different signature tries to read it: after the first update from a version
+before 1.8.1 (signed ad hoc, which Keychain matched to that exact binary), or
+after you install a copy you built yourself. The prompt usually appears the
+next time you record, or as soon as ouvi starts if you use a Custom address.
 
 **How to allow it.** Enter your login password and click **Always Allow**. That
-lets this build read the key until the next update. **Allow** works only once.
+lets ouvi read the key from then on. **Allow** works only once.
 
 **If you clicked Deny.** ouvi shows **Check your API key**. Record again to get
 the prompt again, or replace the key in **Settings › Speech** (or **Post-processing**).
@@ -261,8 +248,10 @@ tccutil reset Accessibility com.mattjmcnaughton.ouvi
 Turning off **Dictate into apps** also stops ouvi from using the permission.
 
 **After an update.** As with the microphone, macOS ties the permission to the
-build it approved. If Dictate into apps stops working after an update even
-though ouvi is still switched on, remove ouvi from the list and allow it again.
+app's signature, which stays the same across releases. After the first update
+from a version before 1.8.1, or after installing a copy you built yourself,
+Dictate into apps may stop working even though ouvi is still switched on.
+Remove ouvi from the list and allow it again.
 
 **What breaks without it.** Only Dictate into apps. The into-app shortcut
 doesn't record and shows **Allow ouvi to paste** instead. Everything else

@@ -11,9 +11,18 @@ silently changing its meaning.
 ouvi is a standalone Swift-only macOS menu bar dictation app (~4k lines of
 Swift, arm64, macOS 15.3+) with no SwiftPM packages and no Python runtime.
 `bundle.sh` builds `.build/ouvi.app` directly with `xcrun swiftc`, strips both
-binaries, ad-hoc signs them (`codesign --force --sign -`), and verifies the seal
-(`codesign --verify --deep --strict`). It is ad-hoc signed, not notarized, and
-ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
+binaries, signs the helper and then the app (the app with `ouvi.entitlements`,
+whose one entitlement, `com.apple.security.device.audio-input`, lets the
+hardened runtime use the microphone), and verifies the seal
+(`codesign --verify --deep --strict`). It signs ad hoc (`--sign -`) unless
+`OUVI_SIGN_IDENTITY` names a Developer ID Application identity, which adds
+`--options runtime --timestamp`. Local and CI builds stay ad hoc; releases
+are built, signed (team `3PTG9HCAYZ`), notarized and stapled on the
+maintainer's build Mac by `scripts/release.sh` (see `docs/RELEASING.md`), and
+ship through a Homebrew cask in `mattjmcnaughton/homebrew-tap`. Keychain,
+Accessibility, the login item and the updater need no entitlement outside the
+App Sandbox, which ouvi doesn't use; add one to `ouvi.entitlements` only for a
+new hardened-runtime capability.
 
 - `Sources/Helper/` builds `Contents/Helpers/ouvi`: a short-lived executable
   that owns all provider networking (OpenAI, OpenRouter, or a custom
@@ -45,10 +54,10 @@ ships through a Homebrew cask in `mattjmcnaughton/homebrew-tap`.
   reports `homebrew: false` without a request. `check` reads the version from
   the tap's `Casks/ouvi.rb` on `raw.githubusercontent.com`. `install` runs
   `brew update` then `brew upgrade --cask --no-quit mattjmcnaughton/tap/ouvi`
-  (brew's output to `<state>/logs/update.log`), then removes
-  `com.apple.quarantine`, which Homebrew keeps on every upgrade of an ad-hoc
-  build. `--no-quit` matters: Homebrew would otherwise quit and reopen ouvi
-  itself, and that reopen stops at Gatekeeper. Post-processing instructions compose in
+  (brew's output to `<state>/logs/update.log`). It leaves Homebrew's
+  `com.apple.quarantine` on the new copy, which Gatekeeper accepts because
+  releases are notarized, after one "downloaded from the internet" prompt. `--no-quit` matters: Homebrew would otherwise quit
+  ouvi while it waits for the helper; the app reopens itself instead. Post-processing instructions compose in
   `Sources/Shared/PostProcessingInstructions.swift` from the shipped
   `Resources/post-processing-instructions.md` (copied into
   `Contents/Resources` by `bundle.sh`) and the user's file of the same name
@@ -235,8 +244,9 @@ build/test tool. Agreed starting set:
   `Resources/AppIcon.svg` with the system `sips` and `iconutil`. Run it only
   after editing the SVG, then inspect and commit the result; `bundle.sh` copies
   the committed file and never renders it.
-- Release: `ditto`, `hdiutil` and `shasum` on macOS, and the runner's
-  preinstalled `gh` to create the GitHub release.
+- Release: `ditto`, `hdiutil`, `shasum`, `security find-identity`,
+  `xcrun notarytool`, `xcrun stapler` and `spctl` on macOS, and `gh` (on the
+  build Mac and preinstalled on runners) for the draft and the publish.
 - Test: XCTest from the selected Xcode (`xcrun swiftc` and `xcrun xctest`) for
   `Tests/unit.sh`; `python3` (stdlib only) for `Tests/smoke.py` and
   `Tests/fake_provider.py`, plus `otool` and `security` (for a throwaway
@@ -327,51 +337,74 @@ public.
 are mutable: record OS, architecture, Xcode, Swift, and `HEAD` in the run logs
 rather than claiming an immutable OS pin.
 
-`.github/workflows/release.yml` runs when a `vX.Y.Z` tag is pushed:
+A release has three stages, described in `docs/RELEASING.md`: the Release
+workflow tests the tag, the build Mac signs and notarizes it into a draft, and
+the Publish workflow checks and publishes that draft.
 
-1. `package` (`macos-26`, runner default Xcode, so macOS 26 and later get
-   Liquid Glass) builds with `OUVI_VERSION=X.Y.Z`, runs `Tests/unit.sh` and
-   `Tests/smoke.py`, and packages `ouvi-X.Y.Z.zip` with
-   `ditto -c -k --keepParent .build/ouvi.app` and `ouvi-X.Y.Z.dmg` (`hdiutil`;
-   `ouvi.app` plus an `Applications` link), each with a `.sha256` file
-   (`shasum -a 256` format). It then runs `Tests/check-release.sh` on them.
-2. `verify` (`macos-15`) runs `Tests/check-release.sh` again on the oldest
-   supported macOS. It checks both checksums, that `ouvi.app` is the zip's only
-   root entry, the version and bundle identifier, the seal, a macOS 15.3
-   deployment target, that the helper runs through a symlink as the cask's
-   `binary` link runs it, and the DMG's contents and seal. The macOS 26 check
-   runs inside `package` because a second `macos-26` job can wait for a runner
-   until GitHub cancels it, as happened to v0.1.2. `verify` does not block
-   `publish`: the `macos-15` queue starved the same way three times for
-   v1.8.0. Check that it passed before the cask is updated, and pull the
-   release if it failed.
-3. `publish` (`ubuntu-24.04`) runs once `package` passes. It creates GitHub
-   release `vX.Y.Z` titled `ouvi X.Y.Z` with all four files and notes that end
-   in ``sha256 `<zip hash>` ``, after a ``DMG sha256 `<hash>` `` line.
+`.github/workflows/release.yml` runs when a `vX.Y.Z` tag is pushed. Its one
+job, `package` (`macos-26`, runner default Xcode), builds ad hoc with
+`OUVI_VERSION=X.Y.Z`, runs `Tests/unit.sh` and `Tests/smoke.py`, packages
+`ouvi-X.Y.Z.zip` (`ditto -c -k --keepParent`) and `ouvi-X.Y.Z.dmg`
+(`hdiutil`; `ouvi.app` plus an `Applications` link) with `.sha256` files the
+way `scripts/release.sh` does, and runs `Tests/check-release.sh` on them. It
+uploads and publishes nothing.
+
+`scripts/release.sh X.Y.Z` runs on the build Mac (Amp runner
+`op-dirac-amp-app`, which holds the Developer ID certificate, the App Store
+Connect key and the `signing-demo` notarytool profile). It builds the pushed
+tag from a clean worktree with `OUVI_SIGN_IDENTITY` set to the team's one
+Developer ID Application identity, notarizes the app (`notarytool submit
+--wait`), staples it, packages the zip and a Developer ID signed DMG,
+notarizes and staples the DMG, runs `codesign --verify --deep --strict`,
+`stapler validate`, `spctl --assess` and `Tests/check-release.sh … 3PTG9HCAYZ`,
+then uploads the four files to a draft release `vX.Y.Z` titled `ouvi X.Y.Z`
+whose notes end in ``sha256 `<zip hash>` ``, after a ``DMG sha256 `<hash>` ``
+line, and dispatches `publish.yml`. Build the release with Xcode 26 or later
+so macOS 26 and later get Liquid Glass.
+
+`.github/workflows/publish.yml` (`workflow_dispatch` with a `tag` input,
+validated before use and passed through `env`) has four jobs. `fetch`
+(`ubuntu-24.04`, `contents: write` because only a writer can read drafts,
+plus `actions: read`) requires a passing Release run for the tag's commit and
+copies the draft's files to an artifact. `check` (`macos-15`, read-only,
+checks out the tag) runs `Tests/check-release.sh` with team `3PTG9HCAYZ`:
+besides the checksums, zip layout, version, bundle identifier, seal, macOS
+15.3 deployment target, the helper running through a bin link, and the DMG's
+contents, it requires Developer ID signatures from that team with the
+hardened runtime, the microphone entitlement, stapled tickets, and `spctl`
+reporting `source=Notarized Developer ID` for the quarantined app and the
+DMG. `publish` (`ubuntu-24.04`, `contents: write`) publishes the draft only if
+its files are byte-identical to the checked ones. `confirm` (`macos-15`,
+read-only) downloads the public files and runs the same check. If `check`
+waits for a `macos-15` runner until GitHub cancels it, rerun the workflow.
 
 The cask in `mattjmcnaughton/homebrew-tap` downloads
 `releases/download/vX.Y.Z/ouvi-X.Y.Z.zip` and installs `ouvi.app` from its
-root, so keep that name and layout. This repository does not write the cask: a
-separate process reads the checksum from the `.sha256` asset (or the notes'
-last line, or the asset's GitHub digest) and updates `version` and `sha256`.
-To cut a release, tag a commit on `main` that passed CI and push the tag
-(`git tag v1.0.0 && git push origin v1.0.0`). A failed run creates no release;
-delete and re-push the tag after fixing it. Edit the notes afterwards to add a
-summary of what changed.
+root, so keep that name and layout. This repository does not write the cask:
+update its `version` and `sha256` (from the `.sha256` asset or the notes' last
+line) after `confirm` passes. To cut a release, tag a commit on `main` that
+passed CI, push the tag, wait for the Release run to pass, then run
+`scripts/release.sh X.Y.Z` on the build Mac. Edit the notes afterwards to add
+a summary of what changed.
 
 Workflow security rules:
 
 - Pin all third-party actions to full commit SHAs.
 - Set `persist-credentials: false` on checkout.
 - Keep token permissions read-only (`permissions: contents: read`). The one
-  exception is `release.yml`'s `publish` job, which gets `contents: write` to
-  create the release; it checks out no code and only uploads files the
-  read-only `package` job built and verified.
+  exception is `publish.yml`'s `fetch` and `publish` jobs, which get
+  `contents: write` to read and publish the draft (and `fetch` gets
+  `actions: read` to see the Release run). They check out no code and run no
+  repository scripts; the read-only `check` job does the checking.
+- No Apple credentials in GitHub: no certificates, `.p8` keys, notary
+  profiles or their IDs in secrets, variables, logs or artifacts. Signing and
+  notarization happen only on the build Mac.
 - Set explicit job timeouts and use a throwaway unlocked Keychain.
-- No secrets, other write token permissions, arbitrary shell inputs,
-  `pull_request_target`, deployment beyond that tag-triggered release, or real
+- No secrets, other write token permissions, arbitrary shell inputs (the
+  one dispatch input, `publish.yml`'s `tag`, must match `vX.Y.Z` before use),
+  `pull_request_target`, deployment beyond publishing a checked draft, or real
   user fixtures.
 
 Pushing, tagging or publishing releases, updating the Homebrew cask, and
 manually dispatching remote workflows require explicit owner permission.
-Pushing a `vX.Y.Z` tag publishes a release.
+Running `scripts/release.sh` publishes a release once `publish.yml` passes.

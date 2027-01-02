@@ -2,7 +2,8 @@
 
 Original review: `f1a3f9e` and the 0.1.1 Homebrew cask. Updated 2026-12-18
 for transcript storage, post-processing and endpoint overrides in this source tree.
-These features are not in 0.1.1.
+These features are not in 0.1.1. Updated 2027-01-02 for Developer ID signing
+and notarization, which start with 1.8.1.
 
 **Short version:** ouvi is plain Swift that uses only Apple's own frameworks.
 It has no third-party code. It sends your audio to one place: the speech-to-text
@@ -28,9 +29,13 @@ claim yourself.
 - **Only system libraries.** Both binaries link only to libraries under
   `/System/Library/` and `/usr/lib/`. The smoke test checks this on every CI
   run.
-- **Ad-hoc signed, not notarized.** No Apple Developer ID signs it, so
-  company endpoint tools may flag it. See the README for the one-time
-  Gatekeeper step.
+- **Developer ID signed and notarized.** Releases from 1.8.1 on are signed
+  with the Developer ID Application certificate of team `3PTG9HCAYZ`, with
+  the hardened runtime, and notarized by Apple. The only entitlement is
+  `com.apple.security.device.audio-input`, which the hardened runtime needs
+  before the app may use the microphone; Keychain, Accessibility, the login
+  item, the updater and networking need none outside the App Sandbox, which
+  ouvi doesn't use. See [the signing chain](#how-a-release-is-signed) below.
 
 ## What leaves your Mac, and when
 
@@ -82,10 +87,11 @@ first checks that Homebrew installed this copy (the cask's `ouvi` link in
 `/opt/homebrew/bin` or `/usr/local/bin` points at this app's helper); any other
 copy makes no request. **Install** asks first, then runs Homebrew's own
 `brew update` and `brew upgrade --cask --no-quit mattjmcnaughton/tap/ouvi`, so
-Homebrew downloads the release and checks its SHA-256 against the cask. Because
-each build is signed ad hoc, Homebrew keeps the new copy quarantined; the helper
-then removes `com.apple.quarantine` from the app, as the cask's caveats tell you
-to on first install, and the app reopens. brew's output goes to `update.log`.
+Homebrew downloads the release and checks its SHA-256 against the cask. The
+new copy keeps Homebrew's quarantine flag, and Gatekeeper accepts it because it
+is notarized; ouvi doesn't change the flag. The app then reopens, and macOS asks
+once whether to open the downloaded app. brew's output
+goes to `update.log`.
 
 A few details matter:
 
@@ -108,11 +114,44 @@ A few details matter:
 
 Installing with Homebrew downloads `ouvi-<version>.zip` from ouvi's GitHub
 release, and Homebrew checks it against the SHA-256 recorded in the cask.
-Homebrew keeps macOS's quarantine flag on the app, so Gatekeeper still blocks
-the first launch until you allow it. It does the same after every upgrade, so
-an upgrade you run yourself with `brew upgrade` needs allowing again; one from
-ouvi's menu removes the flag as described above. After that, ouvi only
-connects to the network when you use it as described above.
+Homebrew keeps macOS's quarantine flag on the app, and Gatekeeper checks the
+Developer ID signature and the stapled notarization ticket before the first
+launch. After that, ouvi only connects to the network when you use it as
+described above.
+
+## How a release is signed
+
+Apple's signing keys never leave the maintainer's build Mac, and GitHub
+holds none of them. [RELEASING.md](RELEASING.md) has the steps.
+
+1. **GitHub Actions builds and tests the tag without signing it.** The
+   Release workflow builds the same source ad hoc on macOS 26 and runs the
+   unit and loopback tests. It holds no secrets and publishes nothing.
+2. **The build Mac signs and notarizes it.** `scripts/release.sh` checks out
+   the pushed tag in a clean worktree and builds it with `bundle.sh` in
+   Developer ID mode: the helper first, then the app with the microphone
+   entitlement, both with the hardened runtime and Apple's secure timestamp.
+   It sends the app, then the signed DMG, to Apple's notary service with
+   `notarytool`, staples each ticket, verifies the result with `codesign`,
+   `stapler` and `spctl`, and uploads the files to a draft GitHub release.
+   The Developer ID certificate, the App Store Connect key and the notary
+   credentials stay in that Mac's login Keychain and key folder; the script
+   refers to them by name and never prints them.
+3. **GitHub Actions publishes the draft only if Gatekeeper accepts it.**
+   `publish.yml` uses only the workflow's own `GITHUB_TOKEN`. It checks that
+   the Release workflow passed for the tag, copies the draft's files to a clean
+   macOS 15 runner, and requires Developer ID signatures from team
+   `3PTG9HCAYZ`, stapled tickets and `spctl`'s `source=Notarized Developer ID`
+   for the app and the DMG. It then publishes the draft only if its files are
+   still the ones it checked, and downloads the public files to check again.
+4. **The Homebrew cask pins the zip's SHA-256**, which the release notes and
+   the `.sha256` file list.
+
+So CI can prove a published release is notarized for this team, but it
+can't sign or notarize anything itself. Someone who gained write access to
+the repository could publish a draft, but not one Gatekeeper accepts as
+ouvi's without the build Mac. Notarization means Apple scanned the build for
+known malware; it isn't a review of what ouvi does.
 
 ## What is stored, and where
 
@@ -176,7 +215,8 @@ so they don't appear in process lists.
   in System Settings › General › Login Items.
 
 [Permissions](PERMISSIONS.md) shows how to grant, check, and revoke each of
-these, including the Gatekeeper and Keychain prompts after an update.
+these, including the Gatekeeper prompt and the Keychain prompt after a
+first update from an ad hoc version.
 
 ## Clipboard
 
@@ -211,6 +251,15 @@ website.
 ## Check it yourself
 
 Each claim above can be checked with standard macOS tools.
+
+**It is signed by ouvi's Developer ID and notarized:**
+
+```sh
+codesign -dv --verbose=2 /Applications/ouvi.app   # Authority=Developer ID Application: … (3PTG9HCAYZ)
+codesign -d --entitlements - /Applications/ouvi.app  # only com.apple.security.device.audio-input
+spctl --assess -vv /Applications/ouvi.app         # accepted, source=Notarized Developer ID
+xcrun stapler validate /Applications/ouvi.app     # needs Xcode or the Command Line Tools
+```
 
 **It links only system libraries:**
 
