@@ -80,6 +80,17 @@ safe.
 Matt to log in to op-dirac, then run the script again. Check the signing setup
 with `~/code/signing-demo/check.sh mac`.
 
+**`notarytool` says "No Keychain password item found for profile".** The
+`signing-demo` profile is missing (`signing-demo/check.sh` skips notarization
+quietly when it is). Create it from the build Mac's App Store Connect key,
+naming the login keychain; without `--keychain`, `store-credentials` can fail
+with "User interaction is not allowed" even when the keychain is unlocked:
+
+```sh
+xcrun notarytool store-credentials signing-demo --keychain ~/Library/Keychains/login.keychain-db \
+  --key ~/.appstoreconnect/private_keys/AuthKey_<KEY_ID>.p8 --key-id <KEY_ID> --issuer <ISSUER_ID>
+```
+
 **The Publish workflow failed or was cancelled.** The draft stays a draft and
 nobody can download it. If `check` waited for a `macos-15` runner until
 GitHub cancelled it, rerun the workflow:
