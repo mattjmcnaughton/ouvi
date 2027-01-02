@@ -77,11 +77,11 @@ struct Homebrew {
     }
 
     /// Refreshes the taps, then upgrades the cask in place. `--no-quit` keeps
-    /// Homebrew from quitting and reopening ouvi: ouvi isn't notarized, so the
-    /// new copy arrives quarantined and a reopen from Homebrew would stop at
-    /// Gatekeeper. Homebrew checks the download against the cask's sha256;
-    /// ouvi then clears the quarantine as the cask's caveats tell people to,
-    /// and the app reopens itself. brew's output goes to `update.log`.
+    /// Homebrew from quitting ouvi, which is waiting for this command; the app
+    /// reopens itself once it returns. Homebrew checks the download against
+    /// the cask's sha256. The new copy keeps Homebrew's quarantine flag: it is
+    /// notarized, so Gatekeeper opens it after the one "downloaded from the
+    /// internet" prompt. brew's output goes to `update.log`.
     func upgrade(log: URL) throws {
         let before = Homebrew.version(of: Homebrew.app)
         try? FileManager.default.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true,
@@ -109,15 +109,5 @@ struct Homebrew {
             guard process.terminationReason == .exit, process.terminationStatus == 0 else { throw Failure("update_failed") }
         }
         guard Homebrew.version(of: Homebrew.app) != before else { throw Failure("update_not_installed") }
-        Homebrew.release(Homebrew.app)
-    }
-
-    /// Removes `com.apple.quarantine` from the bundle and everything in it.
-    static func release(_ app: URL) {
-        removexattr(app.path, "com.apple.quarantine", XATTR_NOFOLLOW)
-        let items = FileManager.default.enumerator(atPath: app.path)
-        while let item = items?.nextObject() as? String {
-            removexattr(app.appendingPathComponent(item).path, "com.apple.quarantine", XATTR_NOFOLLOW)
-        }
     }
 }
